@@ -8,7 +8,7 @@ What is already in place: concurrent HTTP requests, SQLite storage, a 1 MB body 
 - [x] Set a busy timeout (about 5 seconds) so a second save waits instead of failing with "database is locked".
 - [x] Map that locked error to a 503 with a clear message, not "could not save".
 - [x] Call `db.Ping()` in `New()` so a bad path fails at startup.
-- [ ] Close the database on shutdown.
+- [x] Close the database on shutdown.
 
 ## Failures that currently look like "not found"
 
@@ -32,16 +32,16 @@ What is already in place: concurrent HTTP requests, SQLite storage, a 1 MB body 
 
 ## Running it
 
-- [ ] Shut down on SIGINT and SIGTERM: stop accepting requests, finish the ones in flight, then close the database.
-- [ ] Add `GET /health` that pings the database and returns 503 when it cannot.
+- [x] Shut down on SIGINT and SIGTERM: stop accepting requests, finish the ones in flight, then close the database.
+- [x] Add `GET /health` that pings the database and returns 503 when it cannot.
 - [x] Log the listen address, database path, and fatal errors. Do not log paste bodies.
-- [ ] Run it under a process manager so it restarts after a crash.
+- [x] Run it under a process manager so it restarts after a crash.
 
 ## Proof
 
-- [ ] Test save, get, missing id, duplicate id, empty body, oversize body, and invalid id.
-- [ ] Test two saves at the same time and confirm one waits or returns 503, and no paste is lost.
-- [ ] Run those tests in CI on every push.
+- [x] Test save, get, missing id, duplicate id, empty body, oversize body, and invalid id.
+- [x] Test two saves at the same time and confirm one waits or returns 503, and no paste is lost.
+- [x] Run those tests in CI on every push.
 
 ## Explicitly later
 

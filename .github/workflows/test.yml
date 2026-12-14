@@ -1,0 +1,19 @@
+name: test
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      # github.com/mattn/go-sqlite3 needs cgo, so the runner must have gcc.
+      - name: Install a C compiler for SQLite
+        run: sudo apt-get update && sudo apt-get install -y gcc
+      - name: Test
+        run: go test ./...
