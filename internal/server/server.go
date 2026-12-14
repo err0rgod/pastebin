@@ -7,6 +7,7 @@ import (
 	"log"
 	"log/slog"
 	"net/http"
+	"os"
 	"regexp"
 	"strings"
 
@@ -39,7 +40,7 @@ type pageData struct {
 }
 
 func Setup() {
-	db, err := sqlite.New()
+	db, err := sqlite.New(databasePath())
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -70,10 +71,25 @@ func Setup() {
 	router.GET("/raw/:uid", s.serveRaw)
 	router.GET("/:uid", s.serveText)
 
-	slog.Info("listening", "addr", ":8001")
-	if err := router.Run(":8001"); err != nil {
+	addr := listenAddr()
+	slog.Info("listening", "addr", addr)
+	if err := router.Run(addr); err != nil {
 		log.Fatal(err)
 	}
+}
+
+func databasePath() string {
+	if path := os.Getenv("PASTEBIN_DB"); path != "" {
+		return path
+	}
+	return "storage.db"
+}
+
+func listenAddr() string {
+	if addr := os.Getenv("PASTEBIN_ADDR"); addr != "" {
+		return addr
+	}
+	return ":8001"
 }
 
 func homePage(c *gin.Context) {

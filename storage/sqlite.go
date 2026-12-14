@@ -21,10 +21,11 @@ type Sqlite struct {
 	Db *sql.DB
 }
 
-var storagePath = "storage.db"
-
-func New() (*Sqlite, error) {
-	db, err := sql.Open("sqlite3", storagePath+"?_journal_mode=WAL&_busy_timeout=5000")
+func New(path string) (*Sqlite, error) {
+	if path == "" {
+		path = "storage.db"
+	}
+	db, err := sql.Open("sqlite3", path+"?_journal_mode=WAL&_busy_timeout=5000")
 	if err != nil {
 		return nil, err
 	}
