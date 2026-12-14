@@ -22,7 +22,8 @@ What is already in place: concurrent HTTP requests, SQLite storage, a 1 MB body 
 - [x] Document the required environment variables.
 
 ## Security of a public server
-    sanitise the user input
+
+- [x] Store paste text unchanged and escape it on the page. Reject text that is not valid UTF-8. Ids must match the existing pattern.
 - [x] Put the process behind HTTPS. Trust `X-Forwarded-Proto` only from a known proxy.
 - [x] Add a per-IP rate limit on `POST /store` and `GET /check/:id` so one client cannot fill the disk or hammer the id check.
 - [x] Add a request timeout so a slow client cannot hold a connection open.

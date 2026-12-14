@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/err0rgod/pastebin/storage"
 	"github.com/err0rgod/pastebin/web"
@@ -189,6 +190,11 @@ func (s *Server) storeText(c *gin.Context) {
 		uid = strings.TrimSpace(c.Request.PostForm.Get("id"))
 	}
 
+	if !utf8.ValidString(text) || !utf8.ValidString(uid) {
+		writeStoreError(c, asJSON, http.StatusBadRequest, "invalid text", "", "")
+		return
+	}
+
 	if strings.TrimSpace(text) == "" {
 		writeStoreError(c, asJSON, http.StatusBadRequest, "empty paste", "", uid)
 		return
@@ -263,6 +269,8 @@ func writeStoreError(c *gin.Context, asJSON bool, status int, msg, text, id stri
 
 func browserError(msg string) string {
 	switch msg {
+	case "invalid text":
+		return "The paste must be valid text."
 	case "empty paste":
 		return "Write something before creating a link."
 	case "could not save":
