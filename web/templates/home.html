@@ -1,0 +1,37 @@
+{{define "home"}}
+<!doctype html>
+<html lang="en">
+<head>
+  {{template "head" .}}
+</head>
+<body class="min-h-screen bg-[#f6f4ef] text-stone-900 antialiased">
+  <div class="mx-auto flex min-h-screen max-w-2xl flex-col px-6 py-10 sm:py-16">
+    {{template "header" .}}
+    <main class="mt-16 sm:mt-24">
+      <h1 class="max-w-md text-3xl font-semibold tracking-tight text-stone-950 sm:text-4xl">A short link for any text.</h1>
+      <p class="mt-3 max-w-md text-stone-500">Paste something. Share the link. No account.</p>
+      <form class="mt-10" method="post" action="/store">
+        {{if .Error}}
+        <p class="mb-3 text-sm text-red-700" role="alert">{{.Error}}</p>
+        {{end}}
+        <label class="sr-only" for="text">Paste</label>
+        <textarea
+          id="text"
+          name="text"
+          required
+          autofocus
+          spellcheck="false"
+          maxlength="1048576"
+          placeholder="Start typing…"
+          class="block h-72 w-full resize-y rounded-2xl border border-stone-200 bg-white px-4 py-3 font-mono text-sm leading-6 text-stone-900 shadow-[0_1px_2px_rgba(28,25,23,0.04)] outline-none placeholder:text-stone-400 focus:border-stone-400"
+        >{{.Text}}</textarea>
+        <div class="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <p class="text-xs text-stone-400">Up to 1 MB. Links stay until you remove them.</p>
+          <button type="submit" class="rounded-full bg-stone-900 px-5 py-2.5 text-sm font-medium text-white hover:bg-stone-700">Create link</button>
+        </div>
+      </form>
+    </main>
+  </div>
+</body>
+</html>
+{{end}}

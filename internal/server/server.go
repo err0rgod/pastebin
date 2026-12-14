@@ -1,85 +1,246 @@
 package server
 
 import (
+	"errors"
+	"html/template"
+	"io/fs"
 	"log"
 	"log/slog"
 	"net/http"
+	"regexp"
+	"strings"
 
 	"github.com/err0rgod/pastebin/storage"
+	"github.com/err0rgod/pastebin/web"
 	"github.com/gin-gonic/gin"
 	gonanoid "github.com/matoous/go-nanoid/v2"
 )
+
+const maxPasteBytes int64 = 1 << 20
+
+var idPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
 type Server struct {
 	db *sqlite.Sqlite
 }
 
 type storeRequest struct {
-	Id string `json:"id"`
+	Id   string `json:"id"`
 	Text string `json:"text"`
 }
 
-func homePage(c *gin.Context) {
-	 
-	c.JSON(200, gin.H{"message":"OK"})
+type pageData struct {
+	Title   string
+	Error   string
+	Text    string
+	ID      string
+	URL     string
+	ShowNew bool
 }
 
-func (s *Server) serveText(c *gin.Context) {
-	text, err := s.db.Get(c.Param("uid"))
-	if err != nil {
-		c.JSON(http.StatusNotFound,gin.H{"error":"not found"})
-		return 
-	}
-	c.JSON(http.StatusOK, gin.H{"text":text})
-}
-
-func (s *Server) storeText(c *gin.Context) {
-	var req storeRequest
-	if err := c.ShouldBindJSON(&req); err != nil || req.Text == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error":"empty paste"})
-		return
-	}
-
-	var uid string
-	if req.Id != "" {
-		uid = req.Id
-	} else {
-		var err error
-		uid, err = gonanoid.New(7)
-		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "could not make id"})
-			return
-		}
-	}
-	if _, err := s.db.Save(uid, req.Text); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error":"could not save"})
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"id":uid})
-}
-
-func Setup() {	
-	db,err := sqlite.New()	
+func Setup() {
+	db, err := sqlite.New()
 	if err != nil {
 		log.Fatal(err)
 	}
 
-	s:= &Server{db: db}
+	templates, err := template.ParseFS(web.Files, "templates/*.html")
+	if err != nil {
+		log.Fatal(err)
+	}
+	staticFS, err := fs.Sub(web.Files, "static")
+	if err != nil {
+		log.Fatal(err)
+	}
 
-
-
+	s := &Server{db: db}
 	gin.SetMode(gin.ReleaseMode)
 	router := gin.Default()
-	
-	// serve home page
-	router.GET("/", homePage)
-	
-	// get uid and return text
-	router.GET("/:uid",s.serveText)
+	router.SetHTMLTemplate(templates)
+	router.Use(secureHeaders(), limitBody(maxPasteBytes))
+	router.StaticFS("/static", http.FS(staticFS))
 
-	// get text and return uid
+	router.GET("/", homePage)
+	router.GET("/favicon.ico", func(c *gin.Context) {
+		c.Redirect(http.StatusMovedPermanently, "/static/logo.svg")
+	})
 	router.POST("/store", s.storeText)
-	
-	router.Run(":8001")
-	slog.Info("Server started")
+	router.GET("/raw/:uid", s.serveRaw)
+	router.GET("/:uid", s.serveText)
+
+	slog.Info("listening", "addr", ":8001")
+	if err := router.Run(":8001"); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func homePage(c *gin.Context) {
+	c.HTML(http.StatusOK, "home", pageData{Title: "pastebin"})
+}
+
+func (s *Server) serveText(c *gin.Context) {
+	uid := c.Param("uid")
+	text, err := s.db.Get(uid)
+	if err != nil {
+		if acceptsHTML(c) {
+			c.HTML(http.StatusNotFound, "notfound", pageData{
+				Title:   "Not found · pastebin",
+				ShowNew: true,
+			})
+			return
+		}
+		c.JSON(http.StatusNotFound, gin.H{"error": "not found"})
+		return
+	}
+
+	if acceptsHTML(c) {
+		c.HTML(http.StatusOK, "paste", pageData{
+			Title:   uid + " · pastebin",
+			ID:      uid,
+			Text:    text,
+			URL:     pasteURL(c, uid),
+			ShowNew: true,
+		})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"text": text})
+}
+
+func (s *Server) serveRaw(c *gin.Context) {
+	text, err := s.db.Get(c.Param("uid"))
+	if err != nil {
+		c.String(http.StatusNotFound, "not found")
+		return
+	}
+	c.Data(http.StatusOK, "text/plain; charset=utf-8", []byte(text))
+}
+
+func (s *Server) storeText(c *gin.Context) {
+	asJSON := strings.HasPrefix(c.ContentType(), "application/json")
+
+	var text, uid string
+	if asJSON {
+		var req storeRequest
+		if err := c.ShouldBindJSON(&req); err != nil {
+			status, msg := bindFailure(err)
+			writeStoreError(c, true, status, msg, "")
+			return
+		}
+		text = req.Text
+		uid = req.Id
+	} else if err := c.Request.ParseForm(); err != nil {
+		status, msg := bindFailure(err)
+		writeStoreError(c, false, status, msg, "")
+		return
+	} else {
+		text = c.Request.PostForm.Get("text")
+	}
+
+	if strings.TrimSpace(text) == "" {
+		writeStoreError(c, asJSON, http.StatusBadRequest, "empty paste", "")
+		return
+	}
+
+	if uid == "" {
+		var err error
+		uid, err = gonanoid.New(7)
+		if err != nil {
+			writeStoreError(c, asJSON, http.StatusInternalServerError, "could not make id", text)
+			return
+		}
+	} else if !validID(uid) {
+		writeStoreError(c, asJSON, http.StatusBadRequest, "invalid id", text)
+		return
+	}
+
+	if _, err := s.db.Save(uid, text); err != nil {
+		msg := "could not save"
+		if strings.Contains(strings.ToLower(err.Error()), "unique") {
+			msg = "that id is already used"
+		}
+		writeStoreError(c, asJSON, http.StatusInternalServerError, msg, text)
+		return
+	}
+
+	if asJSON {
+		c.JSON(http.StatusOK, gin.H{"id": uid})
+		return
+	}
+	c.Redirect(http.StatusSeeOther, "/"+uid)
+}
+
+func writeStoreError(c *gin.Context, asJSON bool, status int, msg, text string) {
+	if asJSON {
+		c.JSON(status, gin.H{"error": msg})
+		return
+	}
+	c.HTML(status, "home", pageData{
+		Title: "pastebin",
+		Error: browserError(msg),
+		Text:  text,
+	})
+}
+
+func browserError(msg string) string {
+	switch msg {
+	case "empty paste":
+		return "Write something before creating a link."
+	case "could not save":
+		return "Could not save that paste. Try again."
+	case "could not make id":
+		return "Could not make a link. Try again."
+	case "paste is too large":
+		return "That paste is larger than 1 MB."
+	case "that id is already used":
+		return "That id is already used."
+	default:
+		return "Could not save that paste. Try again."
+	}
+}
+
+func bindFailure(err error) (int, string) {
+	if tooLarge(err) {
+		return http.StatusRequestEntityTooLarge, "paste is too large"
+	}
+	return http.StatusBadRequest, "empty paste"
+}
+
+func tooLarge(err error) bool {
+	var maxErr *http.MaxBytesError
+	return errors.As(err, &maxErr)
+}
+
+func validID(id string) bool {
+	switch id {
+	case "static", "store", "raw", "favicon.ico":
+		return false
+	}
+	return idPattern.MatchString(id)
+}
+
+func acceptsHTML(c *gin.Context) bool {
+	return strings.Contains(c.GetHeader("Accept"), "text/html")
+}
+
+func pasteURL(c *gin.Context, id string) string {
+	scheme := "http"
+	if c.Request.TLS != nil || strings.EqualFold(c.GetHeader("X-Forwarded-Proto"), "https") {
+		scheme = "https"
+	}
+	return scheme + "://" + c.Request.Host + "/" + id
+}
+
+func secureHeaders() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		c.Header("X-Content-Type-Options", "nosniff")
+		c.Header("Referrer-Policy", "no-referrer")
+		c.Next()
+	}
+}
+
+func limitBody(n int64) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, n)
+		c.Next()
+	}
 }

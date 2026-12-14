@@ -1,0 +1,21 @@
+{{define "head"}}
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Paste text and share a short link.">
+<meta name="theme-color" content="#f6f4ef">
+<link rel="icon" href="/static/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/app.css">
+<title>{{.Title}}</title>
+{{end}}
+
+{{define "header"}}
+<header class="flex items-center justify-between">
+  <a href="/" class="flex items-center gap-2.5">
+    <img src="/static/logo.svg" width="32" height="32" alt="">
+    <span class="text-[15px] font-semibold tracking-tight">pastebin</span>
+  </a>
+  {{if .ShowNew}}
+  <a href="/" class="text-sm font-medium text-stone-500 hover:text-stone-900">New paste</a>
+  {{end}}
+</header>
+{{end}}

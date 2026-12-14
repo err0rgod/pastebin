@@ -1,0 +1,14 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    color-scheme: light;
+  }
+
+  ::selection {
+    background: #1c1917;
+    color: #f6f4ef;
+  }
+}
