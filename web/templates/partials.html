@@ -9,13 +9,13 @@
 {{end}}
 
 {{define "header"}}
-<header class="flex items-center justify-between">
-  <a href="/" class="flex items-center gap-2.5">
+<header>
+  <a class="brand" href="/">
     <img src="/static/logo.svg" width="32" height="32" alt="">
-    <span class="text-[15px] font-semibold tracking-tight">pastebin</span>
+    <span>pastebin</span>
   </a>
   {{if .ShowNew}}
-  <a href="/" class="text-sm font-medium text-stone-500 hover:text-stone-900">New paste</a>
+  <a class="nav" href="/">New paste</a>
   {{end}}
 </header>
 {{end}}

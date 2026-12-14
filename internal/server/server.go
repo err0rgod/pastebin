@@ -65,6 +65,7 @@ func Setup() {
 		c.Redirect(http.StatusMovedPermanently, "/static/logo.svg")
 	})
 	router.POST("/store", s.storeText)
+	router.GET("/check/:id", s.checkID)
 	router.GET("/raw/:uid", s.serveRaw)
 	router.GET("/:uid", s.serveText)
 
@@ -123,21 +124,22 @@ func (s *Server) storeText(c *gin.Context) {
 		var req storeRequest
 		if err := c.ShouldBindJSON(&req); err != nil {
 			status, msg := bindFailure(err)
-			writeStoreError(c, true, status, msg, "")
+			writeStoreError(c, true, status, msg, "", "")
 			return
 		}
 		text = req.Text
-		uid = req.Id
+		uid = strings.TrimSpace(req.Id)
 	} else if err := c.Request.ParseForm(); err != nil {
 		status, msg := bindFailure(err)
-		writeStoreError(c, false, status, msg, "")
+		writeStoreError(c, false, status, msg, "", "")
 		return
 	} else {
 		text = c.Request.PostForm.Get("text")
+		uid = strings.TrimSpace(c.Request.PostForm.Get("id"))
 	}
 
 	if strings.TrimSpace(text) == "" {
-		writeStoreError(c, asJSON, http.StatusBadRequest, "empty paste", "")
+		writeStoreError(c, asJSON, http.StatusBadRequest, "empty paste", "", uid)
 		return
 	}
 
@@ -145,20 +147,20 @@ func (s *Server) storeText(c *gin.Context) {
 		var err error
 		uid, err = gonanoid.New(7)
 		if err != nil {
-			writeStoreError(c, asJSON, http.StatusInternalServerError, "could not make id", text)
+			writeStoreError(c, asJSON, http.StatusInternalServerError, "could not make id", text, "")
 			return
 		}
 	} else if !validID(uid) {
-		writeStoreError(c, asJSON, http.StatusBadRequest, "invalid id", text)
+		writeStoreError(c, asJSON, http.StatusBadRequest, "invalid id", text, uid)
 		return
 	}
 
 	if _, err := s.db.Save(uid, text); err != nil {
-		msg := "could not save"
-		if strings.Contains(strings.ToLower(err.Error()), "unique") {
-			msg = "that id is already used"
+		if errors.Is(err, sqlite.ErrIDTaken) {
+			writeStoreError(c, asJSON, http.StatusConflict, "id already taken", text, uid)
+			return
 		}
-		writeStoreError(c, asJSON, http.StatusInternalServerError, msg, text)
+		writeStoreError(c, asJSON, http.StatusInternalServerError, "could not save", text, uid)
 		return
 	}
 
@@ -169,7 +171,25 @@ func (s *Server) storeText(c *gin.Context) {
 	c.Redirect(http.StatusSeeOther, "/"+uid)
 }
 
-func writeStoreError(c *gin.Context, asJSON bool, status int, msg, text string) {
+func (s *Server) checkID(c *gin.Context) {
+	id := c.Param("id")
+	if !validID(id) {
+		c.JSON(http.StatusOK, gin.H{"available": false, "reason": "invalid"})
+		return
+	}
+	taken, err := s.db.Taken(id)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "could not check"})
+		return
+	}
+	if taken {
+		c.JSON(http.StatusOK, gin.H{"available": false, "reason": "taken"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"available": true, "reason": "available"})
+}
+
+func writeStoreError(c *gin.Context, asJSON bool, status int, msg, text, id string) {
 	if asJSON {
 		c.JSON(status, gin.H{"error": msg})
 		return
@@ -178,6 +198,7 @@ func writeStoreError(c *gin.Context, asJSON bool, status int, msg, text string) 
 		Title: "pastebin",
 		Error: browserError(msg),
 		Text:  text,
+		ID:    id,
 	})
 }
 
@@ -191,8 +212,10 @@ func browserError(msg string) string {
 		return "Could not make a link. Try again."
 	case "paste is too large":
 		return "That paste is larger than 1 MB."
-	case "that id is already used":
-		return "That id is already used."
+	case "id already taken":
+		return "That id is already taken."
+	case "invalid id":
+		return "Use 1–64 letters, numbers, _ or -."
 	default:
 		return "Could not save that paste. Try again."
 	}

@@ -14,3 +14,65 @@ if (button) {
     }, 1400)
   })
 }
+
+const idInput = document.querySelector("#custom-id")
+const idStatus = document.querySelector("#id-status")
+const form = document.querySelector("form")
+
+if (idInput && idStatus && form) {
+  const submit = form.querySelector("[type=submit]")
+  const idOk = /^[A-Za-z0-9_-]{1,64}$/
+  const reserved = new Set(["static", "store", "raw", "favicon.ico"])
+  let timer
+  let controller
+
+  function setStatus(state, message) {
+    idInput.dataset.state = state
+    idStatus.textContent = message
+    idStatus.className = "status"
+    if (state === "available") idStatus.classList.add("ok")
+    if (state === "taken" || state === "invalid") idStatus.classList.add("bad")
+    if (submit) submit.disabled = state === "taken" || state === "invalid" || state === "checking"
+  }
+
+  async function check() {
+    const id = idInput.value.trim()
+    if (controller) controller.abort()
+    if (id === "") {
+      setStatus("empty", "")
+      return
+    }
+    if (!idOk.test(id) || reserved.has(id)) {
+      setStatus("invalid", "Use 1–64 letters, numbers, _ or -.")
+      return
+    }
+    controller = new AbortController()
+    setStatus("checking", "Checking…")
+    try {
+      const response = await fetch("/check/" + encodeURIComponent(id), {
+        headers: { Accept: "application/json" },
+        signal: controller.signal,
+      })
+      const body = await response.json()
+      if (idInput.value.trim() !== id) return
+      if (body.available) setStatus("available", "Available")
+      else if (body.reason === "taken") setStatus("taken", "Already taken")
+      else setStatus("invalid", "Use 1–64 letters, numbers, _ or -.")
+    } catch (err) {
+      if (err.name === "AbortError") return
+      setStatus("error", "Could not check that id.")
+    }
+  }
+
+  idInput.addEventListener("input", () => {
+    clearTimeout(timer)
+    timer = setTimeout(check, 250)
+  })
+
+  form.addEventListener("submit", (event) => {
+    const state = idInput.dataset.state
+    if (state === "taken" || state === "invalid" || state === "checking") event.preventDefault()
+  })
+
+  if (idInput.value.trim() !== "") check()
+}

@@ -2,9 +2,14 @@ package sqlite
 
 import (
 	"database/sql"
+	"errors"
+	"strings"
 
-	_ "github.com/mattn/go-sqlite3"
+	"github.com/mattn/go-sqlite3"
 )
+
+// ErrIDTaken is returned when a paste id is already stored.
+var ErrIDTaken = errors.New("id already taken")
 
 type Sqlite struct {
 	Db *sql.DB
@@ -12,47 +17,69 @@ type Sqlite struct {
 
 var storagePath = "storage.db"
 
-
 func New() (*Sqlite, error) {
-	db,err := sql.Open("sqlite3",storagePath)
+	db, err := sql.Open("sqlite3", storagePath)
 
-	if err != nil {return nil, err}
-	
-	_,err = db.Exec(`CREATE TABLE IF NOT EXISTS pastebin (
+	if err != nil {
+		return nil, err
+	}
+
+	_, err = db.Exec(`CREATE TABLE IF NOT EXISTS pastebin (
 		id TEXT PRIMARY KEY UNIQUE,
 		paste TEXT)`)
-		
-	if err != nil {return nil, err}
-	
+
+	if err != nil {
+		return nil, err
+	}
+
 	return &Sqlite{
 		Db: db,
 	}, nil
 
 }
 
-
-func (s *Sqlite) Save(id, text string) (bool,error) {
-    _, err := s.Db.Exec(
-        `INSERT INTO pastebin (id, paste) VALUES (?, ?)`,
-        id, text,
-    )
+func (s *Sqlite) Save(id, text string) (bool, error) {
+	_, err := s.Db.Exec(
+		`INSERT INTO pastebin (id, paste) VALUES (?, ?)`,
+		id, text,
+	)
 	if err != nil {
-		return false,err
+		if idTaken(err) {
+			return false, ErrIDTaken
+		}
+		return false, err
 	}
-    return true,err
+	return true, nil
 }
 
+func idTaken(err error) bool {
+	if errors.Is(err, sqlite3.ErrConstraintUnique) {
+		return true
+	}
+	return strings.Contains(strings.ToLower(err.Error()), "unique")
+}
 
 func (s *Sqlite) Get(id string) (string, error) {
 	var text string
 	err := s.Db.QueryRow(
-		`SELECT paste FROM pastebin WHERE id = ?`,id,
+		`SELECT paste FROM pastebin WHERE id = ?`, id,
 	).Scan(&text)
 
 	if err != nil {
 		return "", err
 	}
 
-	return  text, nil
-	
+	return text, nil
+
+}
+
+func (s *Sqlite) Taken(id string) (bool, error) {
+	err := s.Db.QueryRow(`SELECT 1 FROM pastebin WHERE id = ?`, id).Scan(new(int))
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return true, nil
 }
