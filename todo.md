@@ -19,11 +19,11 @@ What is already in place: concurrent HTTP requests, SQLite storage, a 1 MB body 
 
 - [x] Read the database path and listen address from the environment, with the current values as defaults.
 - [x] Stop using a relative `storage.db` path. A restart from another directory must not create a second database.
-- [ ] Document the required environment variables.
+- [x] Document the required environment variables.
 
 ## Security of a public server
     sanitise the user input
-- [ ] Put the process behind HTTPS. Trust `X-Forwarded-Proto` only from a known proxy.
+- [x] Put the process behind HTTPS. Trust `X-Forwarded-Proto` only from a known proxy.
 - [ ] Add a per-IP rate limit on `POST /store` and `GET /check/:id` so one client cannot fill the disk or hammer the id check.
 - [ ] Add a request timeout so a slow client cannot hold a connection open.
 - [ ] Keep the 1 MB cap. Reject oversize bodies with 413 before inserting.
