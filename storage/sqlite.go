@@ -3,6 +3,7 @@ package sqlite
 import (
 	"database/sql"
 	"errors"
+	"path/filepath"
 	"strings"
 
 	"github.com/mattn/go-sqlite3"
@@ -18,14 +19,19 @@ var ErrNotFound = errors.New("paste not found")
 var ErrBusy = errors.New("database is busy")
 
 type Sqlite struct {
-	Db *sql.DB
+	Db   *sql.DB
+	Path string
 }
 
 func New(path string) (*Sqlite, error) {
 	if path == "" {
 		path = "storage.db"
 	}
-	db, err := sql.Open("sqlite3", path+"?_journal_mode=WAL&_busy_timeout=5000")
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return nil, err
+	}
+	db, err := sql.Open("sqlite3", abs+"?_journal_mode=WAL&_busy_timeout=5000")
 	if err != nil {
 		return nil, err
 	}
@@ -43,7 +49,8 @@ func New(path string) (*Sqlite, error) {
 	}
 
 	return &Sqlite{
-		Db: db,
+		Db:   db,
+		Path: abs,
 	}, nil
 
 }

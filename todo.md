@@ -18,7 +18,7 @@ What is already in place: concurrent HTTP requests, SQLite storage, a 1 MB body 
 ## Configuration
 
 - [x] Read the database path and listen address from the environment, with the current values as defaults.
-- [ ] Stop using a relative `storage.db` path. A restart from another directory must not create a second database.
+- [x] Stop using a relative `storage.db` path. A restart from another directory must not create a second database.
 - [ ] Document the required environment variables.
 
 ## Security of a public server
