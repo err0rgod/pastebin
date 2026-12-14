@@ -88,6 +88,26 @@ func TestOversize(t *testing.T) {
 	}
 }
 
+func TestOpenByID(t *testing.T) {
+	handler := newTestApp(t)
+	saved := postJSON(t, handler, `{"id":"lookup1","text":"found me"}`)
+	if saved.Code != http.StatusOK {
+		t.Fatal(saved.Body.String())
+	}
+	req := httptest.NewRequest(http.MethodGet, "/?lookup=lookup1", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/lookup1" {
+		t.Fatalf("status %d location %q", rec.Code, rec.Header().Get("Location"))
+	}
+	bad := httptest.NewRequest(http.MethodGet, "/?lookup=bad%20id", nil)
+	badRec := httptest.NewRecorder()
+	handler.ServeHTTP(badRec, bad)
+	if badRec.Code != http.StatusBadRequest {
+		t.Fatalf("invalid lookup status %d", badRec.Code)
+	}
+}
+
 func TestHealth(t *testing.T) {
 	handler := newTestApp(t)
 	req := httptest.NewRequest(http.MethodGet, "/health", nil)

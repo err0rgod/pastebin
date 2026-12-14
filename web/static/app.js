@@ -18,10 +18,12 @@ if (themeButton) {
   })
 }
 
-const button = document.querySelector("[data-copy]")
-if (button) {
+const copyButtons = document.querySelectorAll("[data-copy], [data-copy-target]")
+copyButtons.forEach((button) => {
   button.addEventListener("click", async () => {
-    const value = button.getAttribute("data-copy")
+    const targetId = button.getAttribute("data-copy-target")
+    const target = targetId ? document.getElementById(targetId) : null
+    const value = target ? target.textContent : button.getAttribute("data-copy")
     const previous = button.textContent
     try {
       await navigator.clipboard.writeText(value)
@@ -33,7 +35,7 @@ if (button) {
       button.textContent = previous
     }, 1400)
   })
-}
+})
 
 const idInput = document.querySelector("#custom-id")
 const idStatus = document.querySelector("#id-status")

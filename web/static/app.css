@@ -237,38 +237,126 @@ html[data-theme="dark"] button.switch:hover {
   white-space: nowrap;
 }
 
-.section-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  margin-top: 2.5rem;
+button.ghost {
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink);
+  padding: 0.4rem 0.85rem;
 }
 
-.section-head a {
+button.ghost:hover {
+  border-color: var(--faint);
+  background: var(--paper);
+}
+
+.sheet {
+  margin-top: 1.25rem;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  background: var(--paper);
+  box-shadow: 0 1px 2px rgba(28, 25, 23, 0.04);
+}
+
+.sheet-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.55rem 0.55rem 0.55rem 1rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.sheet-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+}
+
+.sheet-actions a {
   color: var(--muted);
   font-size: 0.875rem;
   text-decoration: none;
 }
 
-.section-head a:hover { color: var(--ink); }
+.sheet-actions a:hover { color: var(--ink); }
 
-pre {
-  margin: 0.75rem 0 0;
+.sheet pre {
+  margin: 0;
   overflow-x: auto;
-  border: 1px solid var(--line);
-  border-radius: 1rem;
-  background: var(--paper);
-  padding: 1.25rem;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 1.15rem 1.25rem 1.35rem;
   color: var(--ink);
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
   font-size: 0.875rem;
   line-height: 1.6;
   white-space: pre-wrap;
   word-break: break-word;
-  box-shadow: 0 1px 2px rgba(28, 25, 23, 0.04);
+  box-shadow: none;
+  min-height: 14rem;
 }
 
-.button.spaced { margin-top: 2rem; }
+.site-footer {
+  margin-top: auto;
+  padding-top: 3rem;
+  color: var(--faint);
+  font-size: 0.8rem;
+}
+
+.site-footer p {
+  margin: 0;
+}
+
+.site-footer nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.85rem;
+  margin-top: 0.45rem;
+}
+
+.site-footer a {
+  color: var(--muted);
+  text-decoration: none;
+}
+
+.site-footer a:hover { color: var(--ink); }
+
+.lookup { margin-top: 2.5rem; }
+
+.lookup label {
+  display: block;
+  color: var(--faint);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.lookup-row {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.45rem;
+}
+
+.lookup-row input {
+  min-width: 0;
+  flex: 1;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--paper);
+  padding: 0.65rem 1rem;
+  color: var(--ink);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 0.875rem;
+}
+
+.lookup-row input:focus {
+  outline: none;
+  border-color: var(--faint);
+}
+
 
 .status {
   min-height: 1.1rem;

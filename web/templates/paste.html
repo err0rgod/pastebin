@@ -12,14 +12,20 @@
       <p class="kicker">Link</p>
       <div class="linkbar">
         <a href="/{{.ID}}">{{.URL}}</a>
-        <button type="button" data-copy="{{.URL}}">Copy</button>
+        <button type="button" class="ghost" data-copy="{{.URL}}">Copy link</button>
       </div>
-      <div class="section-head">
-        <p class="kicker">Paste</p>
-        <a href="/raw/{{.ID}}">Raw</a>
+      <div class="sheet">
+        <div class="sheet-bar">
+          <p class="kicker">Text</p>
+          <div class="sheet-actions">
+            <a href="/raw/{{.ID}}">Raw</a>
+            <button type="button" class="ghost" data-copy-target="paste-text">Copy text</button>
+          </div>
+        </div>
+        <pre id="paste-text">{{.Text}}</pre>
       </div>
-      <pre>{{.Text}}</pre>
     </main>
+    {{template "footer" .}}
   </div>
   <script src="/static/app.js" defer></script>
 </body>

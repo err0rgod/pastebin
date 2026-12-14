@@ -11,7 +11,7 @@
       <h1>A short link for any text.</h1>
       <p class="lede">Paste something. Share the link. No account.</p>
       <form method="post" action="/store">
-        {{if .Error}}
+        {{if and .Error (not .Lookup)}}
         <p class="error" role="alert">{{.Error}}</p>
         {{end}}
         <label class="sr-only" for="text">Paste</label>
@@ -26,7 +26,18 @@
           <button type="submit">Create link</button>
         </div>
       </form>
+      <form class="lookup" method="get" action="/">
+        <label for="lookup">Open by id</label>
+        {{if and .Error .Lookup}}
+        <p class="error" role="alert">{{.Error}}</p>
+        {{end}}
+        <div class="lookup-row">
+          <input id="lookup" name="lookup" value="{{.Lookup}}" maxlength="64" autocomplete="off" spellcheck="false" placeholder="kOvjwW_" required>
+          <button type="submit">Open</button>
+        </div>
+      </form>
     </main>
+    {{template "footer" .}}
   </div>
   <script src="/static/app.js" defer></script>
 </body>

@@ -50,6 +50,7 @@ type pageData struct {
 	URL     string
 	ShowNew bool
 	Nonce   string
+	Lookup  string
 }
 
 // Setup opens the database and serves until SIGINT or SIGTERM.
@@ -142,6 +143,19 @@ func listenAddr() string {
 }
 
 func homePage(c *gin.Context) {
+	lookup := strings.TrimSpace(c.Query("lookup"))
+	if lookup != "" {
+		if !validID(lookup) {
+			render(c, http.StatusBadRequest, "home", pageData{
+				Title:  "pastebin",
+				Error:  browserError("invalid id"),
+				Lookup: lookup,
+			})
+			return
+		}
+		c.Redirect(http.StatusSeeOther, "/"+lookup)
+		return
+	}
 	render(c, http.StatusOK, "home", pageData{Title: "pastebin"})
 }
 
