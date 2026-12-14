@@ -7,7 +7,7 @@ What is already in place: concurrent HTTP requests, SQLite storage, a 1 MB body 
 - [x] Turn on WAL (`PRAGMA journal_mode=WAL`) so reads are not blocked by one save.
 - [x] Set a busy timeout (about 5 seconds) so a second save waits instead of failing with "database is locked".
 - [x] Map that locked error to a 503 with a clear message, not "could not save".
-- [ ] Call `db.Ping()` in `New()` so a bad path fails at startup.
+- [x] Call `db.Ping()` in `New()` so a bad path fails at startup.
 - [ ] Close the database on shutdown.
 
 ## Failures that currently look like "not found"

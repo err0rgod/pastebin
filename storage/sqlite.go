@@ -22,16 +22,19 @@ var storagePath = "storage.db"
 
 func New() (*Sqlite, error) {
 	db, err := sql.Open("sqlite3", storagePath+"?_journal_mode=WAL&_busy_timeout=5000")
-
 	if err != nil {
+		return nil, err
+	}
+	if err := db.Ping(); err != nil {
+		db.Close()
 		return nil, err
 	}
 
 	_, err = db.Exec(`CREATE TABLE IF NOT EXISTS pastebin (
 		id TEXT PRIMARY KEY UNIQUE,
 		paste TEXT)`)
-
 	if err != nil {
+		db.Close()
 		return nil, err
 	}
 
