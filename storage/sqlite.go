@@ -11,6 +11,9 @@ import (
 // ErrIDTaken is returned when a paste id is already stored.
 var ErrIDTaken = errors.New("id already taken")
 
+// ErrNotFound is returned when no paste has that id.
+var ErrNotFound = errors.New("paste not found")
+
 // ErrBusy is returned when SQLite is still locked after the busy timeout.
 var ErrBusy = errors.New("database is busy")
 
@@ -87,6 +90,9 @@ func (s *Sqlite) Get(id string) (string, error) {
 	).Scan(&text)
 
 	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return "", ErrNotFound
+		}
 		if isBusy(err) {
 			return "", ErrBusy
 		}

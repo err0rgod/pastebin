@@ -12,8 +12,8 @@ What is already in place: concurrent HTTP requests, SQLite storage, a 1 MB body 
 
 ## Failures that currently look like "not found"
 
-- [ ] In `Get`, return not-found only for `sql.ErrNoRows`. Any other database error should be a 500.
-- [ ] Do the same for the HTML page, the raw route, and `/check/:id`.
+- [x] In `Get`, return not-found only for `sql.ErrNoRows`. Any other database error should be a 500.
+- [x] Do the same for the HTML page, the raw route, and `/check/:id`.
 
 ## Configuration
 

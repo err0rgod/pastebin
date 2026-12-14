@@ -83,19 +83,8 @@ func homePage(c *gin.Context) {
 func (s *Server) serveText(c *gin.Context) {
 	uid := c.Param("uid")
 	text, err := s.db.Get(uid)
-	if errors.Is(err, sqlite.ErrBusy) {
-		writeReadError(c, http.StatusServiceUnavailable, "database is busy")
-		return
-	}
 	if err != nil {
-		if acceptsHTML(c) {
-			c.HTML(http.StatusNotFound, "notfound", pageData{
-				Title:   "Not found · pastebin",
-				ShowNew: true,
-			})
-			return
-		}
-		c.JSON(http.StatusNotFound, gin.H{"error": "not found"})
+		writeReadFailure(c, err)
 		return
 	}
 
@@ -112,6 +101,24 @@ func (s *Server) serveText(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"text": text})
 }
 
+func writeReadFailure(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, sqlite.ErrNotFound):
+		if acceptsHTML(c) {
+			c.HTML(http.StatusNotFound, "notfound", pageData{
+				Title:   "Not found · pastebin",
+				ShowNew: true,
+			})
+			return
+		}
+		c.JSON(http.StatusNotFound, gin.H{"error": "not found"})
+	case errors.Is(err, sqlite.ErrBusy):
+		writeReadError(c, http.StatusServiceUnavailable, "database is busy")
+	default:
+		writeReadError(c, http.StatusInternalServerError, "could not read")
+	}
+}
+
 func writeReadError(c *gin.Context, status int, msg string) {
 	if acceptsHTML(c) {
 		c.String(status, browserError(msg))
@@ -122,12 +129,8 @@ func writeReadError(c *gin.Context, status int, msg string) {
 
 func (s *Server) serveRaw(c *gin.Context) {
 	text, err := s.db.Get(c.Param("uid"))
-	if errors.Is(err, sqlite.ErrBusy) {
-		c.String(http.StatusServiceUnavailable, "database is busy")
-		return
-	}
 	if err != nil {
-		c.String(http.StatusNotFound, "not found")
+		writeReadFailure(c, err)
 		return
 	}
 	c.Data(http.StatusOK, "text/plain; charset=utf-8", []byte(text))
@@ -237,6 +240,8 @@ func browserError(msg string) string {
 		return "Could not make a link. Try again."
 	case "paste is too large":
 		return "That paste is larger than 1 MB."
+	case "could not read":
+		return "The paste could not be read. Try again."
 	case "database is busy":
 		return "The database is busy. Try again."
 	case "id already taken":
