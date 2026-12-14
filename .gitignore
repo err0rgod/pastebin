@@ -1,5 +1,17 @@
+# local database
 .db
 storage.db
 storage.db-wal
 storage.db-shm
+
+# build output
+*.exe
+*.dll
+*.test
+/pastebin
+/main
+/bin/
+/dist/
+
+# local scratch
 .dns-record.json
