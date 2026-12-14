@@ -5,7 +5,7 @@
 <meta name="theme-color" content="#f6f4ef">
 <link rel="icon" href="/static/logo.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/static/app.css">
-<script>
+<script nonce="{{.Nonce}}">
   (function () {
     var saved = localStorage.getItem("theme")
     var theme = saved === "light" || saved === "dark"

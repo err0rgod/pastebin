@@ -1,6 +1,8 @@
 package server
 
 import (
+	"crypto/rand"
+	"encoding/base64"
 	"errors"
 	"html/template"
 	"io/fs"
@@ -40,6 +42,7 @@ type pageData struct {
 	ID      string
 	URL     string
 	ShowNew bool
+	Nonce   string
 }
 
 func Setup() {
@@ -105,7 +108,7 @@ func listenAddr() string {
 }
 
 func homePage(c *gin.Context) {
-	c.HTML(http.StatusOK, "home", pageData{Title: "pastebin"})
+	render(c, http.StatusOK, "home", pageData{Title: "pastebin"})
 }
 
 func (s *Server) serveText(c *gin.Context) {
@@ -117,7 +120,7 @@ func (s *Server) serveText(c *gin.Context) {
 	}
 
 	if acceptsHTML(c) {
-		c.HTML(http.StatusOK, "paste", pageData{
+		render(c, http.StatusOK, "paste", pageData{
 			Title:   uid + " · pastebin",
 			ID:      uid,
 			Text:    text,
@@ -133,7 +136,7 @@ func writeReadFailure(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, sqlite.ErrNotFound):
 		if acceptsHTML(c) {
-			c.HTML(http.StatusNotFound, "notfound", pageData{
+			render(c, http.StatusNotFound, "notfound", pageData{
 				Title:   "Not found · pastebin",
 				ShowNew: true,
 			})
@@ -250,12 +253,12 @@ func writeStoreError(c *gin.Context, asJSON bool, status int, msg, text, id stri
 		c.JSON(status, gin.H{"error": msg})
 		return
 	}
-	c.HTML(status, "home", pageData{
+	c.HTML(status, "home", withNonce(c, pageData{
 		Title: "pastebin",
 		Error: browserError(msg),
 		Text:  text,
 		ID:    id,
-	})
+	}))
 }
 
 func browserError(msg string) string {
@@ -326,8 +329,34 @@ func remoteHost(c *gin.Context) string {
 	return host
 }
 
+func render(c *gin.Context, status int, name string, data pageData) {
+	c.HTML(status, name, withNonce(c, data))
+}
+
+func withNonce(c *gin.Context, data pageData) pageData {
+	data.Nonce = nonceOf(c)
+	return data
+}
+
+func nonceOf(c *gin.Context) string {
+	value, _ := c.Get("csp-nonce")
+	nonce, _ := value.(string)
+	return nonce
+}
+
+func newNonce() string {
+	buf := make([]byte, 16)
+	if _, err := rand.Read(buf); err != nil {
+		return "fallback"
+	}
+	return base64.RawURLEncoding.EncodeToString(buf)
+}
+
 func secureHeaders() gin.HandlerFunc {
 	return func(c *gin.Context) {
+		nonce := newNonce()
+		c.Set("csp-nonce", nonce)
+		c.Header("Content-Security-Policy", "default-src 'self'; script-src 'self' 'nonce-"+nonce+"'; style-src 'self'; img-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'")
 		c.Header("X-Content-Type-Options", "nosniff")
 		c.Header("Referrer-Policy", "no-referrer")
 		c.Next()
