@@ -5,17 +5,34 @@
 <meta name="theme-color" content="#f6f4ef">
 <link rel="icon" href="/static/logo.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/static/app.css">
+<script>
+  (function () {
+    var saved = localStorage.getItem("theme")
+    var theme = saved === "light" || saved === "dark"
+      ? saved
+      : (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")
+    document.documentElement.setAttribute("data-theme", theme)
+  })()
+</script>
 <title>{{.Title}}</title>
 {{end}}
 
 {{define "header"}}
 <header>
   <a class="brand" href="/">
-    <img src="/static/logo.svg" width="32" height="32" alt="">
+    <svg class="logo" viewBox="0 0 32 32" width="32" height="32" aria-hidden="true">
+      <rect width="32" height="32" rx="8" fill="currentColor"/>
+      <path d="M9 12h14M9 16h14M9 20h8" stroke="var(--bg)" stroke-width="1.8" stroke-linecap="round"/>
+    </svg>
     <span>pastebin</span>
   </a>
-  {{if .ShowNew}}
-  <a class="nav" href="/">New paste</a>
-  {{end}}
+  <div class="header-actions">
+    <button type="button" class="switch" data-theme-toggle aria-label="Dark mode" aria-pressed="false">
+      <span class="switch-knob"></span>
+    </button>
+    {{if .ShowNew}}
+    <a class="nav" href="/">New paste</a>
+    {{end}}
+  </div>
 </header>
 {{end}}

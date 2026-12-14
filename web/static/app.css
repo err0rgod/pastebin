@@ -1,4 +1,5 @@
 :root {
+  color-scheme: light;
   --bg: #f6f4ef;
   --ink: #1c1917;
   --muted: #78716c;
@@ -6,11 +7,28 @@
   --line: #e7e5e4;
   --paper: #ffffff;
   --danger: #b91c1c;
+  --ok: #3f6212;
+  --button-bg: #1c1917;
+  --button-text: #ffffff;
+  --button-hover: #44403c;
+}
+
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #141210;
+  --ink: #f4f1ea;
+  --muted: #a8a29e;
+  --faint: #7c766f;
+  --line: #2e2a26;
+  --paper: #1e1b18;
+  --danger: #f0a8a0;
+  --ok: #c6e0a4;
+  --button-bg: #f4f1ea;
+  --button-text: #141210;
+  --button-hover: #e7e5e4;
 }
 
 * { box-sizing: border-box; }
-
-html { color-scheme: light; }
 
 body {
   margin: 0;
@@ -125,8 +143,8 @@ button,
   justify-content: center;
   border: 0;
   border-radius: 999px;
-  background: var(--ink);
-  color: white;
+  background: var(--button-bg);
+  color: var(--button-text);
   padding: 0.65rem 1.2rem;
   font: inherit;
   font-size: 0.875rem;
@@ -136,7 +154,50 @@ button,
 }
 
 button:hover,
-.button:hover { background: #44403c; }
+.button:hover { background: var(--button-hover); }
+
+button.switch {
+  width: 2.6rem;
+  height: 1.45rem;
+  justify-content: flex-start;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--line);
+  padding: 0.15rem;
+}
+
+button.switch:hover {
+  border-color: var(--faint);
+  background: var(--line);
+}
+
+html[data-theme="dark"] button.switch {
+  justify-content: flex-end;
+  background: var(--ink);
+}
+
+html[data-theme="dark"] button.switch:hover {
+  background: var(--ink);
+}
+
+.switch-knob {
+  display: block;
+  width: 1.05rem;
+  height: 1.05rem;
+  border-radius: 50%;
+  background: var(--paper);
+}
+
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+}
+
+.logo {
+  display: block;
+  color: var(--ink);
+}
 
 .error {
   margin: 0 0 0.75rem;
@@ -215,7 +276,7 @@ pre {
   font-size: 0.75rem;
 }
 
-.status.ok { color: #3f6212; }
+.status.ok { color: var(--ok); }
 .status.bad { color: var(--danger); }
 
 .id-field { margin-top: 1rem; }
@@ -259,6 +320,7 @@ button:disabled {
   opacity: 0.45;
 }
 
+.sr-only {
   position: absolute;
   width: 1px;
   height: 1px;

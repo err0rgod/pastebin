@@ -1,3 +1,23 @@
+const themeButton = document.querySelector("[data-theme-toggle]")
+if (themeButton) {
+  const themeColor = document.querySelector('meta[name="theme-color"]')
+
+  function showTheme(theme) {
+    const dark = theme === "dark"
+    themeButton.setAttribute("aria-label", dark ? "Switch to light mode" : "Switch to dark mode")
+    themeButton.setAttribute("aria-pressed", dark ? "true" : "false")
+    if (themeColor) themeColor.setAttribute("content", dark ? "#141210" : "#f6f4ef")
+  }
+
+  showTheme(document.documentElement.getAttribute("data-theme") || "light")
+  themeButton.addEventListener("click", () => {
+    const next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark"
+    document.documentElement.setAttribute("data-theme", next)
+    localStorage.setItem("theme", next)
+    showTheme(next)
+  })
+}
+
 const button = document.querySelector("[data-copy]")
 if (button) {
   button.addEventListener("click", async () => {
