@@ -18,7 +18,7 @@ type Sqlite struct {
 var storagePath = "storage.db"
 
 func New() (*Sqlite, error) {
-	db, err := sql.Open("sqlite3", storagePath)
+	db, err := sql.Open("sqlite3", storagePath+"?_journal_mode=WAL")
 
 	if err != nil {
 		return nil, err

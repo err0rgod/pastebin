@@ -1,0 +1,48 @@
+# Production checklist
+
+What is already in place: concurrent HTTP requests, SQLite storage, a 1 MB body limit, id validation, a 409 when an id is taken, escaped HTML, and `nosniff` plus `Referrer-Policy`.
+
+## Database under more than one writer
+
+- [x] Turn on WAL (`PRAGMA journal_mode=WAL`) so reads are not blocked by one save.
+- [ ] Set a busy timeout (about 5 seconds) so a second save waits instead of failing with "database is locked".
+- [ ] Map that locked error to a 503 with a clear message, not "could not save".
+- [ ] Call `db.Ping()` in `New()` so a bad path fails at startup.
+- [ ] Close the database on shutdown.
+
+## Failures that currently look like "not found"
+
+- [ ] In `Get`, return not-found only for `sql.ErrNoRows`. Any other database error should be a 500.
+- [ ] Do the same for the HTML page, the raw route, and `/check/:id`.
+
+## Configuration
+
+- [ ] Read the database path and listen address from the environment, with the current values as defaults.
+- [ ] Stop using a relative `storage.db` path. A restart from another directory must not create a second database.
+- [ ] Document the required environment variables.
+
+## Security of a public server
+    sanitise the user input
+- [ ] Put the process behind HTTPS. Trust `X-Forwarded-Proto` only from a known proxy.
+- [ ] Add a per-IP rate limit on `POST /store` and `GET /check/:id` so one client cannot fill the disk or hammer the id check.
+- [ ] Add a request timeout so a slow client cannot hold a connection open.
+- [ ] Keep the 1 MB cap. Reject oversize bodies with 413 before inserting.
+- [ ] Add a `Content-Security-Policy` that only allows this site's own CSS and script.
+
+## Running it
+
+- [ ] Shut down on SIGINT and SIGTERM: stop accepting requests, finish the ones in flight, then close the database.
+- [ ] Add `GET /health` that pings the database and returns 503 when it cannot.
+- [ ] Log the listen address, database path, and fatal errors. Do not log paste bodies.
+- [ ] Run it under a process manager so it restarts after a crash.
+
+## Proof
+
+- [ ] Test save, get, missing id, duplicate id, empty body, oversize body, and invalid id.
+- [ ] Test two saves at the same time and confirm one waits or returns 503, and no paste is lost.
+- [ ] Run those tests in CI on every push.
+
+## Explicitly later
+
+- [ ] Paste expiry. The current product keeps a paste until someone removes the database.
+- [ ] Delete, accounts, and syntax highlighting. Not required for a public single-server launch.
