@@ -44,6 +44,10 @@ func New() (*Sqlite, error) {
 
 }
 
+func (s *Sqlite) Close() error {
+	return s.Db.Close()
+}
+
 func (s *Sqlite) Save(id, text string) (bool, error) {
 	_, err := s.Db.Exec(
 		`INSERT INTO pastebin (id, paste) VALUES (?, ?)`,

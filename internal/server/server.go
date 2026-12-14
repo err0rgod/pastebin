@@ -54,6 +54,7 @@ func Setup() {
 	}
 
 	s := &Server{db: db}
+	defer db.Close()
 	gin.SetMode(gin.ReleaseMode)
 	router := gin.Default()
 	router.SetHTMLTemplate(templates)
