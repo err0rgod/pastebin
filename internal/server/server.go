@@ -76,8 +76,16 @@ func Setup() {
 	router.GET("/:uid", s.serveText)
 
 	addr := listenAddr()
-	slog.Info("listening", "addr", addr)
-	if err := router.Run(addr); err != nil {
+	srv := &http.Server{
+		Addr:              addr,
+		Handler:           router,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       time.Minute,
+	}
+	slog.Info("listening", "addr", addr, "db", db.Path)
+	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
 	}
 }
