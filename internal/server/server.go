@@ -1,6 +1,10 @@
+// Package server is the HTTP API and the HTML site.
+// Each request runs on its own goroutine. Shared state is the SQLite handle
+// and the in-memory rate limit. Paste text is stored unchanged and escaped by html/template.
 package server
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/base64"
 	"errors"
@@ -11,8 +15,10 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/signal"
 	"regexp"
 	"strings"
+	"syscall"
 	"time"
 	"unicode/utf8"
 
@@ -46,17 +52,11 @@ type pageData struct {
 	Nonce   string
 }
 
+// Setup opens the database and serves until SIGINT or SIGTERM.
+// Shutdown stops new connections, waits up to 10 seconds for current requests,
+// then closes the database via defer.
 func Setup() {
 	db, err := sqlite.New(databasePath())
-	if err != nil {
-		log.Fatal(err)
-	}
-
-	templates, err := template.ParseFS(web.Files, "templates/*.html")
-	if err != nil {
-		log.Fatal(err)
-	}
-	staticFS, err := fs.Sub(web.Files, "static")
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -64,20 +64,10 @@ func Setup() {
 	s := &Server{db: db, limit: newIPLimit(30, time.Minute)}
 	defer db.Close()
 	gin.SetMode(gin.ReleaseMode)
-	router := gin.Default()
-	router.SetHTMLTemplate(templates)
-	router.Use(secureHeaders(), limitBody(maxPasteBytes))
-	router.StaticFS("/static", http.FS(staticFS))
-
-	router.GET("/", homePage)
-	router.GET("/favicon.ico", func(c *gin.Context) {
-		c.Redirect(http.StatusMovedPermanently, "/static/logo.svg")
-	})
-	limited := router.Group("/", s.limitWrites)
-	limited.POST("/store", s.storeText)
-	limited.GET("/check/:id", s.checkID)
-	router.GET("/raw/:uid", s.serveRaw)
-	router.GET("/:uid", s.serveText)
+	router, err := s.router()
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	addr := listenAddr()
 	srv := &http.Server{
@@ -89,9 +79,52 @@ func Setup() {
 		IdleTimeout:       time.Minute,
 	}
 	slog.Info("listening", "addr", addr, "db", db.Path)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	go func() {
+		<-ctx.Done()
+		shut, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_ = srv.Shutdown(shut)
+	}()
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
 	}
+}
+
+func (s *Server) router() (*gin.Engine, error) {
+	templates, err := template.ParseFS(web.Files, "templates/*.html")
+	if err != nil {
+		return nil, err
+	}
+	staticFS, err := fs.Sub(web.Files, "static")
+	if err != nil {
+		return nil, err
+	}
+	router := gin.New()
+	router.Use(gin.Logger(), gin.Recovery(), secureHeaders(), limitBody(maxPasteBytes))
+	router.SetHTMLTemplate(templates)
+	router.StaticFS("/static", http.FS(staticFS))
+	router.GET("/", homePage)
+	router.GET("/health", s.health)
+	router.GET("/favicon.ico", func(c *gin.Context) {
+		c.Redirect(http.StatusMovedPermanently, "/static/logo.svg")
+	})
+	limited := router.Group("/", s.limitWrites)
+	limited.POST("/store", s.storeText)
+	limited.GET("/check/:id", s.checkID)
+	router.GET("/raw/:uid", s.serveRaw)
+	router.GET("/:uid", s.serveText)
+	return router, nil
+}
+
+func (s *Server) health(c *gin.Context) {
+	if err := s.db.Ping(); err != nil {
+		slog.Error("health check failed", "err", err)
+		c.JSON(http.StatusServiceUnavailable, gin.H{"status": "unavailable"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"status": "ok"})
 }
 
 func databasePath() string {
@@ -190,6 +223,8 @@ func (s *Server) storeText(c *gin.Context) {
 		uid = strings.TrimSpace(c.Request.PostForm.Get("id"))
 	}
 
+	// Refuse bytes that are not UTF-8. The stored text is otherwise left unchanged
+	// and escaped when a page renders it.
 	if !utf8.ValidString(text) || !utf8.ValidString(uid) {
 		writeStoreError(c, asJSON, http.StatusBadRequest, "invalid text", "", "")
 		return
@@ -306,7 +341,7 @@ func tooLarge(err error) bool {
 
 func validID(id string) bool {
 	switch id {
-	case "static", "store", "raw", "favicon.ico":
+	case "static", "store", "raw", "health", "favicon.ico":
 		return false
 	}
 	return idPattern.MatchString(id)
@@ -316,6 +351,8 @@ func acceptsHTML(c *gin.Context) bool {
 	return strings.Contains(c.GetHeader("Accept"), "text/html")
 }
 
+// pasteURL builds the link shown after a paste is saved.
+// X-Forwarded-Proto is honored only when the TCP peer is PASTEBIN_TRUSTED_PROXY.
 func pasteURL(c *gin.Context, id string) string {
 	scheme := "http"
 	if c.Request.TLS != nil || (fromTrustedProxy(c) && strings.EqualFold(c.GetHeader("X-Forwarded-Proto"), "https")) {
@@ -360,6 +397,8 @@ func newNonce() string {
 	return base64.RawURLEncoding.EncodeToString(buf)
 }
 
+// secureHeaders sets a nonce so the one inline theme script is allowed
+// and every other script or style must come from this host.
 func secureHeaders() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		nonce := newNonce()

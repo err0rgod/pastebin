@@ -1,3 +1,6 @@
+// Package sqlite stores pastes in one SQLite file.
+// The handle is safe for concurrent use. SQLite still allows only one writer,
+// so New enables WAL and a busy timeout. Callers map ErrBusy, ErrNotFound, and ErrIDTaken.
 package sqlite
 
 import (
@@ -23,6 +26,10 @@ type Sqlite struct {
 	Path string
 }
 
+// New opens path, creates the paste table, and checks that the file can be reached.
+// A relative path is resolved from the current directory once, at startup.
+// journal_mode=WAL lets readers proceed during a save. busy_timeout makes a
+// second writer wait up to five seconds instead of failing at once.
 func New(path string) (*Sqlite, error) {
 	if path == "" {
 		path = "storage.db"
@@ -57,6 +64,11 @@ func New(path string) (*Sqlite, error) {
 
 func (s *Sqlite) Close() error {
 	return s.Db.Close()
+}
+
+// Ping reports whether the database file still answers.
+func (s *Sqlite) Ping() error {
+	return s.Db.Ping()
 }
 
 func (s *Sqlite) Save(id, text string) (bool, error) {

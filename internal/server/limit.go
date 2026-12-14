@@ -41,6 +41,7 @@ func (l *ipLimit) allow(ip string, now time.Time) bool {
 	return window.count <= l.max
 }
 
+// limitWrites caps POST /store and GET /check so one IP cannot fill the disk.
 func (s *Server) limitWrites(c *gin.Context) {
 	if s.limit.allow(clientIP(c), time.Now()) {
 		c.Next()

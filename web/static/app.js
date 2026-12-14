@@ -42,7 +42,7 @@ const form = document.querySelector("form")
 if (idInput && idStatus && form) {
   const submit = form.querySelector("[type=submit]")
   const idOk = /^[A-Za-z0-9_-]{1,64}$/
-  const reserved = new Set(["static", "store", "raw", "favicon.ico"])
+  const reserved = new Set(["static", "store", "raw", "health", "favicon.ico"])
   let timer
   let controller
 
