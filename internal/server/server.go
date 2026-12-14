@@ -11,6 +11,7 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/err0rgod/pastebin/storage"
 	"github.com/err0rgod/pastebin/web"
@@ -23,7 +24,8 @@ const maxPasteBytes int64 = 1 << 20
 var idPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
 type Server struct {
-	db *sqlite.Sqlite
+	db    *sqlite.Sqlite
+	limit *ipLimit
 }
 
 type storeRequest struct {
@@ -55,7 +57,7 @@ func Setup() {
 		log.Fatal(err)
 	}
 
-	s := &Server{db: db}
+	s := &Server{db: db, limit: newIPLimit(30, time.Minute)}
 	defer db.Close()
 	gin.SetMode(gin.ReleaseMode)
 	router := gin.Default()
@@ -67,8 +69,9 @@ func Setup() {
 	router.GET("/favicon.ico", func(c *gin.Context) {
 		c.Redirect(http.StatusMovedPermanently, "/static/logo.svg")
 	})
-	router.POST("/store", s.storeText)
-	router.GET("/check/:id", s.checkID)
+	limited := router.Group("/", s.limitWrites)
+	limited.POST("/store", s.storeText)
+	limited.GET("/check/:id", s.checkID)
 	router.GET("/raw/:uid", s.serveRaw)
 	router.GET("/:uid", s.serveText)
 

@@ -24,7 +24,7 @@ What is already in place: concurrent HTTP requests, SQLite storage, a 1 MB body 
 ## Security of a public server
     sanitise the user input
 - [x] Put the process behind HTTPS. Trust `X-Forwarded-Proto` only from a known proxy.
-- [ ] Add a per-IP rate limit on `POST /store` and `GET /check/:id` so one client cannot fill the disk or hammer the id check.
+- [x] Add a per-IP rate limit on `POST /store` and `GET /check/:id` so one client cannot fill the disk or hammer the id check.
 - [ ] Add a request timeout so a slow client cannot hold a connection open.
 - [ ] Keep the 1 MB cap. Reject oversize bodies with 413 before inserting.
 - [ ] Add a `Content-Security-Policy` that only allows this site's own CSS and script.
