@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"log"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"regexp"
@@ -295,10 +296,23 @@ func acceptsHTML(c *gin.Context) bool {
 
 func pasteURL(c *gin.Context, id string) string {
 	scheme := "http"
-	if c.Request.TLS != nil || strings.EqualFold(c.GetHeader("X-Forwarded-Proto"), "https") {
+	if c.Request.TLS != nil || (fromTrustedProxy(c) && strings.EqualFold(c.GetHeader("X-Forwarded-Proto"), "https")) {
 		scheme = "https"
 	}
 	return scheme + "://" + c.Request.Host + "/" + id
+}
+
+func fromTrustedProxy(c *gin.Context) bool {
+	trusted := strings.TrimSpace(os.Getenv("PASTEBIN_TRUSTED_PROXY"))
+	return trusted != "" && remoteHost(c) == trusted
+}
+
+func remoteHost(c *gin.Context) string {
+	host, _, err := net.SplitHostPort(c.Request.RemoteAddr)
+	if err != nil {
+		return c.Request.RemoteAddr
+	}
+	return host
 }
 
 func secureHeaders() gin.HandlerFunc {
