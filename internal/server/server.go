@@ -82,6 +82,10 @@ func homePage(c *gin.Context) {
 func (s *Server) serveText(c *gin.Context) {
 	uid := c.Param("uid")
 	text, err := s.db.Get(uid)
+	if errors.Is(err, sqlite.ErrBusy) {
+		writeReadError(c, http.StatusServiceUnavailable, "database is busy")
+		return
+	}
 	if err != nil {
 		if acceptsHTML(c) {
 			c.HTML(http.StatusNotFound, "notfound", pageData{
@@ -107,8 +111,20 @@ func (s *Server) serveText(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"text": text})
 }
 
+func writeReadError(c *gin.Context, status int, msg string) {
+	if acceptsHTML(c) {
+		c.String(status, browserError(msg))
+		return
+	}
+	c.JSON(status, gin.H{"error": msg})
+}
+
 func (s *Server) serveRaw(c *gin.Context) {
 	text, err := s.db.Get(c.Param("uid"))
+	if errors.Is(err, sqlite.ErrBusy) {
+		c.String(http.StatusServiceUnavailable, "database is busy")
+		return
+	}
 	if err != nil {
 		c.String(http.StatusNotFound, "not found")
 		return
@@ -160,6 +176,10 @@ func (s *Server) storeText(c *gin.Context) {
 			writeStoreError(c, asJSON, http.StatusConflict, "id already taken", text, uid)
 			return
 		}
+		if errors.Is(err, sqlite.ErrBusy) {
+			writeStoreError(c, asJSON, http.StatusServiceUnavailable, "database is busy", text, uid)
+			return
+		}
 		writeStoreError(c, asJSON, http.StatusInternalServerError, "could not save", text, uid)
 		return
 	}
@@ -178,6 +198,10 @@ func (s *Server) checkID(c *gin.Context) {
 		return
 	}
 	taken, err := s.db.Taken(id)
+	if errors.Is(err, sqlite.ErrBusy) {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "database is busy"})
+		return
+	}
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "could not check"})
 		return
@@ -212,6 +236,8 @@ func browserError(msg string) string {
 		return "Could not make a link. Try again."
 	case "paste is too large":
 		return "That paste is larger than 1 MB."
+	case "database is busy":
+		return "The database is busy. Try again."
 	case "id already taken":
 		return "That id is already taken."
 	case "invalid id":

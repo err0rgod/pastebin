@@ -11,6 +11,9 @@ import (
 // ErrIDTaken is returned when a paste id is already stored.
 var ErrIDTaken = errors.New("id already taken")
 
+// ErrBusy is returned when SQLite is still locked after the busy timeout.
+var ErrBusy = errors.New("database is busy")
+
 type Sqlite struct {
 	Db *sql.DB
 }
@@ -47,6 +50,9 @@ func (s *Sqlite) Save(id, text string) (bool, error) {
 		if idTaken(err) {
 			return false, ErrIDTaken
 		}
+		if isBusy(err) {
+			return false, ErrBusy
+		}
 		return false, err
 	}
 	return true, nil
@@ -59,6 +65,14 @@ func idTaken(err error) bool {
 	return strings.Contains(strings.ToLower(err.Error()), "unique")
 }
 
+func isBusy(err error) bool {
+	if errors.Is(err, sqlite3.ErrBusy) || errors.Is(err, sqlite3.ErrLocked) {
+		return true
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "database is locked") || strings.Contains(msg, "database is busy")
+}
+
 func (s *Sqlite) Get(id string) (string, error) {
 	var text string
 	err := s.Db.QueryRow(
@@ -66,6 +80,9 @@ func (s *Sqlite) Get(id string) (string, error) {
 	).Scan(&text)
 
 	if err != nil {
+		if isBusy(err) {
+			return "", ErrBusy
+		}
 		return "", err
 	}
 
@@ -77,6 +94,9 @@ func (s *Sqlite) Taken(id string) (bool, error) {
 	err := s.Db.QueryRow(`SELECT 1 FROM pastebin WHERE id = ?`, id).Scan(new(int))
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
+	}
+	if isBusy(err) {
+		return false, ErrBusy
 	}
 	if err != nil {
 		return false, err
