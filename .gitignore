@@ -1,2 +1,5 @@
 .db
 storage.db
+storage.db-wal
+storage.db-shm
+.dns-record.json

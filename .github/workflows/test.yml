@@ -17,3 +17,30 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y gcc
       - name: Test
         run: go test ./...
+
+  deploy:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Install a C compiler for SQLite
+        run: sudo apt-get update && sudo apt-get install -y gcc
+      - name: Build
+        run: CGO_ENABLED=1 go build -trimpath -ldflags "-s -w" -o pastebin ./cmd
+      - name: Deploy
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy.pem
+          chmod 600 ~/.ssh/deploy.pem
+          ssh-keyscan -H 13.126.239.156 >> ~/.ssh/known_hosts
+          scp -i ~/.ssh/deploy.pem -o IdentitiesOnly=yes \
+            pastebin deploy/pastebin.service deploy/install.sh \
+            ubuntu@13.126.239.156:/tmp/
+          ssh -i ~/.ssh/deploy.pem -o IdentitiesOnly=yes ubuntu@13.126.239.156 \
+            "sudo sh /tmp/install.sh"

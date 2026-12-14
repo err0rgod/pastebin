@@ -29,3 +29,7 @@ The process stops on Ctrl+C, SIGINT, or SIGTERM. It stops accepting new connecti
 ## Where the code lives
 
 `storage/sqlite.go` owns the file: open, save, get, and the errors for missing, taken, and busy. `internal/server` owns HTTP. Gin runs each request on its own goroutine, so there is no hand-written thread per user. Comments on `New`, `Setup`, `secureHeaders`, `limitWrites`, and `pasteURL` say why those pieces exist.
+
+## Production
+
+`paste.nirbhay.me` runs on the same machine as FlexURL. nginx terminates TLS and proxies to `127.0.0.1:8001`. The database file is `/var/lib/pastebin/storage.db`. A push to `main` builds the binary in GitHub Actions and restarts the `pastebin` service. The deploy key is the `DEPLOY_SSH_KEY` repository secret, not a file in this repo.
