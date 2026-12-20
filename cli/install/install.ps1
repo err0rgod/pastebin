@@ -69,3 +69,7 @@ if (-not $inPath) {
 
 Write-Host "Installed $bin"
 & $bin --version
+# powershell -File does not propagate a native command's exit code, so check
+# the version run explicitly. throw (not exit) because the documented install
+# path is `irm ... | iex`, where exit would close the user's shell.
+if ($LASTEXITCODE -ne 0) { throw "cpaste --version failed with exit code $LASTEXITCODE" }

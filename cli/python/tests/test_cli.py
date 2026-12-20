@@ -186,6 +186,31 @@ class BlackholeHandler(BaseHTTPRequestHandler):
     do_POST = handle_any
 
 
+class TruncatingHandler(BaseHTTPRequestHandler):
+    """Promises a full body, sends part of it, then closes politely."""
+
+    def log_message(self, *args):
+        pass
+
+    def handle_any(self):
+        length = int(self.headers.get("Content-Length", 0))
+        if length:
+            self.rfile.read(length)
+        self.send_response(200)
+        self.send_header("Content-Length", "100")
+        self.end_headers()
+        try:
+            self.wfile.write(b'{"id": "short"')
+            self.wfile.flush()
+        except OSError:
+            pass
+        # Return without sending the remaining bytes; HTTP/1.0 closes the
+        # connection, so the client sees a cleanly truncated body.
+
+    do_GET = handle_any
+    do_POST = handle_any
+
+
 @pytest.fixture()
 def hostile():
     """Start hostile servers; the returned callable takes a handler class.
@@ -420,6 +445,18 @@ def test_timeout_waiting_for_response(hostile, monkeypatch, capsys, argv):
     code, _, err = run_cli(monkeypatch, capsys, server.url, argv)
     assert code == 1
     assert err == "cpaste: request timed out\n"
+
+
+@pytest.mark.parametrize("argv", [["set", "hi"], ["get", "abc"], ["check", "abc"]])
+def test_truncated_body(hostile, monkeypatch, capsys, argv):
+    """Regression: a server that closes cleanly after delivering fewer bytes
+    than Content-Length promised raises http.client.IncompleteRead (an
+    HTTPException, not an OSError). It must surface as the one-line network
+    error, not a traceback. Matches Go (unexpected EOF) and npm."""
+    server = hostile(TruncatingHandler)
+    code, _, err = run_cli(monkeypatch, capsys, server.url, argv)
+    assert code == 1
+    assert err == f"cpaste: could not reach {server.url}\n"
 
 
 def test_server_precedence(monkeypatch, capsys):

@@ -6,6 +6,7 @@ default https://paste.nirbhay.me.
 """
 
 import argparse
+import http.client
 import json
 import os
 import socket
@@ -102,10 +103,13 @@ def _request(url, data=None):
             return e.code, e.read()
     except urllib.error.URLError:
         raise
-    except OSError as e:
-        # A timeout or reset raised by resp.read() is a bare OSError (e.g.
-        # TimeoutError), not a URLError. Wrap it so callers route every
-        # network failure through the same one-line error path.
+    except (OSError, http.client.HTTPException) as e:
+        # Failures raised by resp.read() are not URLErrors: a timeout or
+        # reset is a bare OSError (e.g. TimeoutError), and a server that
+        # closes politely after fewer bytes than Content-Length promised
+        # raises http.client.IncompleteRead, an HTTPException. Wrap both so
+        # callers route every network failure through the same one-line
+        # error path.
         raise urllib.error.URLError(e) from e
 
 
