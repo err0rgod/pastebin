@@ -15,3 +15,8 @@ storage.db-shm
 
 # local scratch
 .dns-record.json
+
+# python
+__pycache__/
+*.pyc
+.pytest_cache/
