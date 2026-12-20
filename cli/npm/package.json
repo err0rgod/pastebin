@@ -1,0 +1,15 @@
+{
+  "name": "cpaste",
+  "version": "0.1.0",
+  "description": "CLI for the pastebin at paste.nirbhay.me",
+  "type": "module",
+  "bin": {
+    "cpaste": "bin/cpaste.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "test": "node --test \"test/**/*.test.js\""
+  }
+}
