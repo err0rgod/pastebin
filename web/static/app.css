@@ -136,6 +136,11 @@ textarea::placeholder { color: var(--faint); }
   font-size: 0.75rem;
 }
 
+.hint .over {
+  color: var(--danger);
+  font-weight: 600;
+}
+
 button,
 .button {
   display: inline-flex;

@@ -38,7 +38,7 @@ curl -s https://paste.nirbhay.me/kOvjwW_ -H "Accept: application/json"
 
 Raw text is `GET /raw/:id`. A missing id is `404`. `GET /check/:id` returns `{"available":true}` or `{"available":false,"reason":"taken"}`. `GET /health` returns `{"status":"ok"}`.
 
-`POST /store` and `GET /check/:id` are limited to 30 requests a minute per IP.
+`POST /store` is limited to 30 requests a minute per IP. `GET /check/:id` is limited to 60 requests a minute per IP.
 
 ## CLI
 

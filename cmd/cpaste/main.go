@@ -242,12 +242,21 @@ func cmdSet(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 }
 
+const maxPasteBytes int64 = 1 << 20
+
 // pasteText picks the text source: positional args, then --file, then piped stdin.
 func pasteText(f flags, stdin io.Reader) (string, error) {
 	if len(f.positional) > 0 {
 		return strings.Join(f.positional, " "), nil
 	}
 	if f.file != "" {
+		info, err := os.Stat(f.file)
+		if err != nil {
+			return "", fmt.Errorf("cannot read %s: %w", f.file, err)
+		}
+		if info.Mode().IsRegular() && info.Size() > maxPasteBytes {
+			return "", errors.New("paste is too large (max 1 MB)")
+		}
 		data, err := os.ReadFile(f.file)
 		if err != nil {
 			return "", fmt.Errorf("cannot read %s: %w", f.file, err)

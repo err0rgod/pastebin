@@ -87,20 +87,32 @@ func TestConcurrentSaves(t *testing.T) {
 	wg.Wait()
 	close(errs)
 	for err := range errs {
-		if err != nil && !errors.Is(err, ErrBusy) {
-			t.Fatal(err)
+		if err != nil {
+			t.Fatalf("concurrent save failed: %v", err)
 		}
 	}
 	for _, id := range []string{"one", "two"} {
 		got, err := db.Get(id)
-		if errors.Is(err, ErrNotFound) {
-			t.Fatalf("paste %s was lost", id)
+		if err != nil {
+			t.Fatalf("get %s failed: %v", id, err)
 		}
-		if err != nil && !errors.Is(err, ErrBusy) {
-			t.Fatal(err)
-		}
-		if err == nil && got != id {
+		if got != id {
 			t.Fatalf("paste %s = %q", id, got)
 		}
+	}
+}
+
+func TestSpecialCharsInPath(t *testing.T) {
+	db, err := New(filepath.Join(t.TempDir(), "paste#1?v=2%20.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	if _, err := db.Save("ok", "value"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := db.Get("ok")
+	if err != nil || got != "value" {
+		t.Fatalf("got %q err %v", got, err)
 	}
 }

@@ -29,6 +29,15 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
+      - name: Check CLI versions match release tag
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          py_ver="$(python3 -c 'import re, pathlib; m = re.search(r"__version__\s*=\s*\"([^\"]+)\"", pathlib.Path("cli/python/src/cpaste/__init__.py").read_text()); print(m.group(1) if m else "")')"
+          js_ver="$(node -p "require('./cli/npm/package.json').version")"
+          if [ "$py_ver" != "$tag" ] || [ "$js_ver" != "$tag" ]; then
+            echo "version mismatch: tag=$tag python=$py_ver npm=$js_ver" >&2
+            exit 1
+          fi
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod

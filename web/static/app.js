@@ -39,12 +39,44 @@ copyButtons.forEach((button) => {
 
 const idInput = document.querySelector("#custom-id")
 const idStatus = document.querySelector("#id-status")
-const form = document.querySelector("form")
+const form = document.querySelector("#store-form")
+const textArea = document.querySelector("#text")
+const byteCount = document.querySelector("#byte-count")
+
+if (textArea && byteCount) {
+  const encoder = new TextEncoder()
+  const maxBytes = 1024 * 1024
+
+  function formatBytes(n) {
+    if (n < 1024) return n + " B"
+    if (n < 1024 * 1024) return (n / 1024).toFixed(1) + " KB"
+    return (n / (1024 * 1024)).toFixed(2) + " MB"
+  }
+
+  function updateByteCount() {
+    const bytes = encoder.encode(textArea.value).length
+    byteCount.textContent = formatBytes(bytes)
+    byteCount.classList.toggle("over", bytes > maxBytes)
+  }
+
+  textArea.addEventListener("input", updateByteCount)
+  updateByteCount()
+}
+
+if (textArea && form) {
+  textArea.addEventListener("keydown", (event) => {
+    if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+      event.preventDefault()
+      const submit = form.querySelector("[type=submit]")
+      if (submit && !submit.disabled) form.requestSubmit()
+    }
+  })
+}
 
 if (idInput && idStatus && form) {
   const submit = form.querySelector("[type=submit]")
   const idOk = /^[A-Za-z0-9_-]{1,64}$/
-  const reserved = new Set(["static", "store", "raw", "health", "favicon.ico"])
+  const reserved = new Set(["static", "store", "raw", "health", "check", "robots.txt", "favicon.ico"])
   let timer
   let controller
 
@@ -75,6 +107,10 @@ if (idInput && idStatus && form) {
         headers: { Accept: "application/json" },
         signal: controller.signal,
       })
+      if (response.status === 429) {
+        setStatus("error", "Too many checks. Try again in a moment.")
+        return
+      }
       const body = await response.json()
       if (idInput.value.trim() !== id) return
       if (body.available) setStatus("available", "Available")

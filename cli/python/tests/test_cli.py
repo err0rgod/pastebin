@@ -297,6 +297,15 @@ def test_set_from_file(api, monkeypatch, capsys, tmp_path):
     assert body["text"] == "file contents\n"
 
 
+def test_set_oversize_file_rejected_locally(api, monkeypatch, capsys, tmp_path):
+    big = tmp_path / "big.txt"
+    big.write_bytes(b"a" * ((1 << 20) + 1))
+    code, _, err = run_cli(monkeypatch, capsys, api.url, ["set", "--file", str(big)])
+    assert code == 1
+    assert err == "cpaste: paste is too large (max 1 MB)\n"
+    assert api.state["requests"] == 0
+
+
 def test_set_from_stdin(api, monkeypatch, capsys):
     code, _, err = run_cli(monkeypatch, capsys, api.url, ["set"], stdin_text="piped text")
     assert code == 0 and err == ""

@@ -6,6 +6,7 @@ package sqlite
 import (
 	"database/sql"
 	"errors"
+	"net/url"
 	"path/filepath"
 	"strings"
 
@@ -38,7 +39,12 @@ func New(path string) (*Sqlite, error) {
 	if err != nil {
 		return nil, err
 	}
-	db, err := sql.Open("sqlite3", abs+"?_journal_mode=WAL&_busy_timeout=5000")
+	dsn := (&url.URL{
+		Scheme:   "file",
+		Path:     filepath.ToSlash(abs),
+		RawQuery: "_journal_mode=WAL&_busy_timeout=5000",
+	}).String()
+	db, err := sql.Open("sqlite3", dsn)
 	if err != nil {
 		return nil, err
 	}
@@ -48,7 +54,7 @@ func New(path string) (*Sqlite, error) {
 	}
 
 	_, err = db.Exec(`CREATE TABLE IF NOT EXISTS pastebin (
-		id TEXT PRIMARY KEY UNIQUE,
+		id TEXT PRIMARY KEY,
 		paste TEXT)`)
 	if err != nil {
 		db.Close()

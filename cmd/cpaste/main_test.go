@@ -228,6 +228,21 @@ func TestSetFromFile(t *testing.T) {
 	}
 }
 
+func TestSetOversizeFileRejectedLocally(t *testing.T) {
+	server, api := newTestServer(t)
+	path := filepath.Join(t.TempDir(), "big.txt")
+	if err := os.WriteFile(path, bytes.Repeat([]byte("a"), int(maxPasteBytes)+1), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, _, stderr := runCLI(t, server.URL, "set", "--file", path)
+	if code != 1 || stderr != "cpaste: paste is too large (max 1 MB)\n" {
+		t.Fatalf("code %d stderr %q", code, stderr)
+	}
+	if api.requests != 0 {
+		t.Fatalf("expected no HTTP call, got %d", api.requests)
+	}
+}
+
 func TestSetFromStdin(t *testing.T) {
 	server, api := newTestServer(t)
 	t.Setenv("CPASTE_SERVER", server.URL)
