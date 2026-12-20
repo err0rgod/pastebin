@@ -207,10 +207,17 @@ func cmdSet(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	defer resp.Body.Close()
 	switch resp.StatusCode {
 	case http.StatusOK:
+		// Read the body fully before parsing so a connection dying
+		// mid-body reports "could not reach", while a complete but
+		// non-JSON body reports "invalid response from server".
+		payload, err := io.ReadAll(resp.Body)
+		if err != nil {
+			return fail(stderr, netError(server, err))
+		}
 		var out struct {
 			ID string `json:"id"`
 		}
-		if err := json.NewDecoder(resp.Body).Decode(&out); err != nil || out.ID == "" {
+		if err := json.Unmarshal(payload, &out); err != nil || out.ID == "" {
 			return fail(stderr, errors.New("invalid response from server"))
 		}
 		fmt.Fprintf(stdout, "%s/%s\n", server, out.ID)
@@ -278,7 +285,9 @@ func cmdGet(args []string, stdout, stderr io.Writer) int {
 	switch resp.StatusCode {
 	case http.StatusOK:
 		if _, err := io.Copy(stdout, resp.Body); err != nil {
-			return fail(stderr, err)
+			// The connection died mid-body; report it like any other
+			// network failure instead of leaking stdlib error text.
+			return fail(stderr, netError(server, err))
 		}
 		return 0
 	case http.StatusNotFound:
@@ -314,11 +323,17 @@ func cmdCheck(args []string, stdout, stderr io.Writer) int {
 	if resp.StatusCode != http.StatusOK {
 		return fail(stderr, fmt.Errorf("server returned %d", resp.StatusCode))
 	}
+	payload, err := io.ReadAll(resp.Body)
+	if err != nil {
+		// The connection died mid-body; report it like any other
+		// network failure instead of leaking stdlib error text.
+		return fail(stderr, netError(server, err))
+	}
 	var out struct {
 		Available bool   `json:"available"`
 		Reason    string `json:"reason"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+	if err := json.Unmarshal(payload, &out); err != nil {
 		return fail(stderr, errors.New("invalid response from server"))
 	}
 	if out.Available {

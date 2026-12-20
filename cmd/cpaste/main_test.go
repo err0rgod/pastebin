@@ -397,6 +397,35 @@ func TestRequestTimeout(t *testing.T) {
 	}
 }
 
+// TestConnectionDiesMidBody pins the wording for a server that accepts the
+// request, promises a 100 byte body, delivers part of it, then kills the
+// connection. All subcommands report "could not reach <server>", matching
+// the Python and npm truncation fixtures; none leak raw stdlib error text
+// like "unexpected EOF".
+func TestConnectionDiesMidBody(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.Copy(io.Discard, r.Body)
+		conn, buf, err := w.(http.Hijacker).Hijack()
+		if err != nil {
+			t.Errorf("hijack: %v", err)
+			return
+		}
+		defer conn.Close()
+		buf.WriteString("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n")
+		buf.WriteString(`{"id": "partial`)
+		buf.Flush()
+		// Closing with bytes still owed leaves the client's body read dead.
+	}))
+	t.Cleanup(server.Close)
+	for _, args := range [][]string{{"set", "hi"}, {"get", "abc"}, {"check", "abc"}} {
+		code, _, stderr := runCLI(t, server.URL, args...)
+		want := "cpaste: could not reach " + server.URL + "\n"
+		if code != 1 || stderr != want {
+			t.Fatalf("args %v: code %d stderr %q want %q", args, code, stderr, want)
+		}
+	}
+}
+
 func TestServerPrecedence(t *testing.T) {
 	flagServer, flagAPI := newTestServer(t)
 	envServer, envAPI := newTestServer(t)

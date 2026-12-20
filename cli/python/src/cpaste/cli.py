@@ -116,18 +116,28 @@ def _request(url, data=None):
 def _paste_text(args):
     """Pick the text source: positional args, then --file, then piped stdin.
 
-    Returns (text, error); exactly one of the two is None.
+    Returns (text, error); exactly one of the two is None. Bytes that are
+    not valid UTF-8 are replaced with U+FFFD, matching the Go and npm
+    clients (see cli-contract.md); the request then carries valid UTF-8,
+    which the server accepts.
     """
     if args.text:
         return " ".join(args.text), None
     if args.file:
         try:
-            with open(args.file, encoding="utf-8") as fh:
+            with open(args.file, encoding="utf-8", errors="replace") as fh:
                 return fh.read(), None
         except OSError as e:
             return None, f"cannot read {args.file}: {e.strerror or e}"
     if not sys.stdin.isatty():
         try:
+            # Read raw bytes and decode with replacement so non-UTF-8 piped
+            # input mangles instead of raising UnicodeDecodeError. Test
+            # doubles and other text streams have no .buffer; their read()
+            # already returns str.
+            stream = getattr(sys.stdin, "buffer", None)
+            if stream is not None:
+                return stream.read().decode("utf-8", errors="replace"), None
             return sys.stdin.read(), None
         except OSError as e:
             return None, f"cannot read stdin: {e}"

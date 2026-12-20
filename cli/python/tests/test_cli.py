@@ -319,6 +319,41 @@ def test_set_positional_beats_file_and_stdin(api, monkeypatch, capsys, tmp_path)
     assert body["text"] == "from args"
 
 
+# Regression fixtures for non-UTF-8 input (see cli-contract.md): the bytes
+# must not traceback; they are decoded with U+FFFD replacement and stored,
+# byte-identical to what the Go and npm clients store for the same input.
+INVALID_UTF8 = b"\xff\xfe\x00invalid"
+INVALID_UTF8_REPLACED = "\ufffd\ufffd\x00invalid"
+
+
+def test_set_file_with_invalid_utf8(api, monkeypatch, capsys, tmp_path):
+    blob = tmp_path / "blob.bin"
+    blob.write_bytes(INVALID_UTF8)
+    code, _, err = run_cli(monkeypatch, capsys, api.url, ["set", "--file", str(blob)])
+    assert code == 0 and err == ""
+    body = json.loads(api.state["last_store_body"])
+    assert body["text"] == INVALID_UTF8_REPLACED
+
+
+def test_set_stdin_with_invalid_utf8(api, monkeypatch, capsys):
+    class PipedBytes:
+        """Stand-in for piped stdin carrying raw (non-UTF-8) bytes."""
+
+        def __init__(self, data):
+            self.buffer = io.BytesIO(data)
+
+        def isatty(self):
+            return False
+
+    monkeypatch.setenv("CPASTE_SERVER", api.url)
+    monkeypatch.setattr(sys, "stdin", PipedBytes(INVALID_UTF8))
+    code = cli.main(["set"])
+    _, err = capsys.readouterr()
+    assert code == 0 and err == ""
+    body = json.loads(api.state["last_store_body"])
+    assert body["text"] == INVALID_UTF8_REPLACED
+
+
 @pytest.mark.parametrize(
     "status,api_error,want",
     [
