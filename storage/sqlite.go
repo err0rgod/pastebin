@@ -89,6 +89,9 @@ func (s *Sqlite) Save(id, text string) (bool, error) {
 }
 
 func idTaken(err error) bool {
+	if err == nil {
+		return false
+	}
 	if errors.Is(err, sqlite3.ErrConstraintUnique) {
 		return true
 	}
@@ -96,6 +99,9 @@ func idTaken(err error) bool {
 }
 
 func isBusy(err error) bool {
+	if err == nil {
+		return false
+	}
 	if errors.Is(err, sqlite3.ErrBusy) || errors.Is(err, sqlite3.ErrLocked) {
 		return true
 	}

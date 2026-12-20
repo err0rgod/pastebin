@@ -39,6 +39,21 @@ func TestGetMissing(t *testing.T) {
 	}
 }
 
+func TestTaken(t *testing.T) {
+	db := newTestDB(t)
+	taken, err := db.Taken("missing")
+	if err != nil || taken {
+		t.Fatalf("missing: taken %v err %v", taken, err)
+	}
+	if _, err := db.Save("stored", "text"); err != nil {
+		t.Fatal(err)
+	}
+	taken, err = db.Taken("stored")
+	if err != nil || !taken {
+		t.Fatalf("stored: taken %v err %v", taken, err)
+	}
+}
+
 func TestDuplicateID(t *testing.T) {
 	db := newTestDB(t)
 	if _, err := db.Save("same", "one"); err != nil {
