@@ -1,0 +1,55 @@
+name: release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  go-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      # github.com/mattn/go-sqlite3 needs cgo, so the runner must have gcc.
+      - name: Install a C compiler for SQLite
+        run: sudo apt-get update && sudo apt-get install -y gcc
+      - name: Test
+        run: go test ./...
+
+  cli-test:
+    uses: ./.github/workflows/cli.yml
+
+  release:
+    needs: [go-test, cli-test]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Build
+        run: |
+          set -eu
+          for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
+            os="${target%/*}"
+            arch="${target#*/}"
+            out="dist/cpaste-$os-$arch"
+            if [ "$os" = windows ]; then
+              out="$out.exe"
+            fi
+            CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath \
+              -ldflags "-s -w -X main.version=$GITHUB_REF_NAME" -o "$out" ./cmd/cpaste
+          done
+      - name: Checksums
+        run: |
+          cd dist
+          for f in cpaste-*; do sha256sum "$f"; done > sha256sums.txt
+      - name: Publish
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+        with:
+          files: dist/*

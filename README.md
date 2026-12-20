@@ -40,6 +40,50 @@ Raw text is `GET /raw/:id`. A missing id is `404`. `GET /check/:id` returns `{"a
 
 `POST /store` and `GET /check/:id` are limited to 30 requests a minute per IP.
 
+## CLI
+
+`cpaste` stores and reads pastes from a terminal. It talks to the live site by default; point it elsewhere with `--server URL` or the `CPASTE_SERVER` environment variable (default `https://paste.nirbhay.me`).
+
+```bash
+cpaste set hello world      # prints the paste URL
+cpaste set --id my-notes -f notes.txt
+cpaste get xK3pQ2ab         # prints the raw paste
+cpaste check my-notes       # available, taken, or invalid id
+```
+
+Install with pip:
+
+```bash
+pip install 'git+https://github.com/err0rgod/pastebin.git#subdirectory=cli/python'
+# or from a clone
+pip install ./cli/python
+```
+
+Install with npm:
+
+```bash
+git clone https://github.com/err0rgod/pastebin.git
+npm install -g ./pastebin/cli/npm
+```
+
+Install with Go:
+
+```bash
+go install github.com/err0rgod/pastebin/cmd/cpaste@latest
+```
+
+Or download the latest release binary with the install scripts:
+
+```bash
+# Linux and macOS
+curl -fsSL https://raw.githubusercontent.com/err0rgod/pastebin/main/cli/install/install.sh | sh
+```
+
+```powershell
+# Windows
+irm https://raw.githubusercontent.com/err0rgod/pastebin/main/cli/install/install.ps1 | iex
+```
+
 ## Run locally
 
 Go and a C compiler are required. The SQLite driver uses cgo.
@@ -65,6 +109,8 @@ Ctrl+C, SIGINT, or SIGTERM stops new connections, finishes in-flight requests fo
 | Path | What it is |
 |---|---|
 | `cmd/` | Process entry |
+| `cmd/cpaste/` | The cpaste command line client |
+| `cli/` | Python and npm cpaste packages, plus the bare-metal install scripts |
 | `internal/server/` | HTTP routes, pages, and limits |
 | `storage/` | SQLite: save, get, missing, taken, busy |
 | `web/` | HTML, CSS, logo, and the small page script |
