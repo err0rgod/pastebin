@@ -39,6 +39,8 @@ download "$base/$asset" "$tmp/cpaste"
 chmod +x "$tmp/cpaste"
 
 # Verify the checksum when a sha tool and the sums file are both there.
+# Warn loudly when verification is skipped: a missing sums file is tolerated
+# (mirrors may not carry it) but the skip must never be silent.
 if command -v sha256sum >/dev/null 2>&1; then
   sha="sha256sum"
 elif command -v shasum >/dev/null 2>&1; then
@@ -47,7 +49,11 @@ else
   sha=""
 fi
 
-if [ -n "$sha" ] && download "$base/sha256sums.txt" "$tmp/sums" 2>/dev/null; then
+if [ -z "$sha" ]; then
+  echo "cpaste: warning: no sha256sum or shasum found; skipping checksum verification" >&2
+elif ! download "$base/sha256sums.txt" "$tmp/sums" 2>/dev/null; then
+  echo "cpaste: warning: could not download sha256sums.txt; skipping checksum verification" >&2
+else
   want=$(awk -v f="$asset" '{ sub(/^\*/, "", $2) } $2 == f { print $1 }' "$tmp/sums")
   got=$($sha "$tmp/cpaste" | awk '{ print $1 }')
   if [ -z "$want" ]; then

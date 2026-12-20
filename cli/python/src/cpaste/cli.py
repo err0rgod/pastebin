@@ -47,15 +47,18 @@ def _build_parser():
     )
     sub = parser.add_subparsers(dest="command", metavar="{set,get,check}")
 
-    p_set = sub.add_parser("set", parents=[common], help="store a paste")
+    # add_help=False: --help is only valid as the first argument (cpaste
+    # --help). After a subcommand it is an unknown flag, matching the Go and
+    # npm implementations (usage to stderr, exit 1).
+    p_set = sub.add_parser("set", parents=[common], add_help=False, help="store a paste")
     p_set.add_argument("text", nargs="*", help="text to paste (joined with a space)")
     p_set.add_argument("--id", help="store the paste under this id")
     p_set.add_argument("--file", "-f", help="read the paste text from a file")
 
-    p_get = sub.add_parser("get", parents=[common], help="fetch a paste")
+    p_get = sub.add_parser("get", parents=[common], add_help=False, help="fetch a paste")
     p_get.add_argument("id", help="paste id")
 
-    p_check = sub.add_parser("check", parents=[common], help="check whether an id is free")
+    p_check = sub.add_parser("check", parents=[common], add_help=False, help="check whether an id is free")
     p_check.add_argument("id", help="paste id")
     return parser
 
@@ -84,17 +87,26 @@ def _request(url, data=None):
     """Send one request and return (status, body bytes).
 
     Every request carries the cpaste user agent and a 15 second timeout.
-    urllib.error.URLError propagates to the caller for network failures.
+    urllib.error.URLError propagates to the caller for network failures,
+    including failures that strike while the response body is being read.
     """
     req = urllib.request.Request(url, data=data)
     req.add_header("User-Agent", f"cpaste/{__version__}")
     if data is not None:
         req.add_header("Content-Type", "application/json")
     try:
-        with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
-            return resp.status, resp.read()
-    except urllib.error.HTTPError as e:
-        return e.code, e.read()
+        try:
+            with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
+                return resp.status, resp.read()
+        except urllib.error.HTTPError as e:
+            return e.code, e.read()
+    except urllib.error.URLError:
+        raise
+    except OSError as e:
+        # A timeout or reset raised by resp.read() is a bare OSError (e.g.
+        # TimeoutError), not a URLError. Wrap it so callers route every
+        # network failure through the same one-line error path.
+        raise urllib.error.URLError(e) from e
 
 
 def _paste_text(args):
@@ -167,7 +179,9 @@ def _cmd_get(args):
     except urllib.error.URLError as e:
         return _fail(_net_error(server, e))
     if status == 200:
-        sys.stdout.write(payload.decode("utf-8", errors="replace"))
+        # Write the raw bytes, exactly as received (see cli-contract.md);
+        # decoding and re-encoding could alter non-UTF-8 content.
+        sys.stdout.buffer.write(payload)
         return 0
     if status == 404:
         return _fail("paste not found")

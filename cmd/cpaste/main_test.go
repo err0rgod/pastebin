@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -12,18 +13,25 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // testAPI is a minimal in-memory pastebin API for exercising the CLI
-// over real HTTP. storeStatus/storeError force an error response from /store.
+// over real HTTP. storeStatus/storeError force an error response from /store;
+// storeMalformed/checkMalformed force a 200 with a non-JSON body; rawStatus
+// and checkStatus force an error response from /raw/<id> and /check/<id>.
 type testAPI struct {
-	mu            sync.Mutex
-	pastes        map[string]string
-	lastStoreBody string
-	lastUA        string
-	requests      int
-	storeStatus   int
-	storeError    string
+	mu             sync.Mutex
+	pastes         map[string]string
+	lastStoreBody  string
+	lastUA         string
+	requests       int
+	storeStatus    int
+	storeError     string
+	storeMalformed bool
+	rawStatus      int
+	checkStatus    int
+	checkMalformed bool
 }
 
 func newTestServer(t *testing.T) (*httptest.Server, *testAPI) {
@@ -49,6 +57,11 @@ func (a *testAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			fmt.Fprintf(w, `{"error":%q}`, a.storeError)
 			return
 		}
+		if a.storeMalformed {
+			w.Header().Set("Content-Type", "application/json")
+			io.WriteString(w, "this is not json")
+			return
+		}
 		var in struct {
 			ID   string `json:"id"`
 			Text string `json:"text"`
@@ -71,6 +84,10 @@ func (a *testAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		fmt.Fprintf(w, `{"id":%q}`, id)
 	case strings.HasPrefix(r.URL.Path, "/raw/"):
+		if a.rawStatus != 0 {
+			w.WriteHeader(a.rawStatus)
+			return
+		}
 		id := strings.TrimPrefix(r.URL.Path, "/raw/")
 		text, ok := a.pastes[id]
 		if !ok {
@@ -79,6 +96,15 @@ func (a *testAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		io.WriteString(w, text)
 	case strings.HasPrefix(r.URL.Path, "/check/"):
+		if a.checkStatus != 0 {
+			w.WriteHeader(a.checkStatus)
+			return
+		}
+		if a.checkMalformed {
+			w.Header().Set("Content-Type", "application/json")
+			io.WriteString(w, "this is not json")
+			return
+		}
 		id := strings.TrimPrefix(r.URL.Path, "/check/")
 		w.Header().Set("Content-Type", "application/json")
 		if !validTestID(id) {
@@ -303,6 +329,74 @@ func TestCheckInvalid(t *testing.T) {
 	}
 }
 
+func TestGetAndCheckRateLimited(t *testing.T) {
+	server, api := newTestServer(t)
+	api.rawStatus = http.StatusTooManyRequests
+	code, _, stderr := runCLI(t, server.URL, "get", "abc")
+	if code != 1 || stderr != "cpaste: rate limited, try again in a minute\n" {
+		t.Fatalf("get: code %d stderr %q", code, stderr)
+	}
+	api.checkStatus = http.StatusTooManyRequests
+	code, _, stderr = runCLI(t, server.URL, "check", "abc")
+	if code != 1 || stderr != "cpaste: rate limited, try again in a minute\n" {
+		t.Fatalf("check: code %d stderr %q", code, stderr)
+	}
+}
+
+func TestSetMalformedJSONOn200(t *testing.T) {
+	server, api := newTestServer(t)
+	api.storeMalformed = true
+	code, _, stderr := runCLI(t, server.URL, "set", "hi")
+	if code != 1 || stderr != "cpaste: invalid response from server\n" {
+		t.Fatalf("code %d stderr %q", code, stderr)
+	}
+}
+
+func TestCheckMalformedJSONOn200(t *testing.T) {
+	server, api := newTestServer(t)
+	api.checkMalformed = true
+	code, _, stderr := runCLI(t, server.URL, "check", "abc")
+	if code != 1 || stderr != "cpaste: invalid response from server\n" {
+		t.Fatalf("code %d stderr %q", code, stderr)
+	}
+}
+
+func TestConnectionRefused(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := "http://" + listener.Addr().String()
+	listener.Close()
+	for _, args := range [][]string{{"set", "hi"}, {"get", "abc"}, {"check", "abc"}} {
+		code, _, stderr := runCLI(t, server, args...)
+		want := "cpaste: could not reach " + server + "\n"
+		if code != 1 || stderr != want {
+			t.Fatalf("args %v: code %d stderr %q want %q", args, code, stderr, want)
+		}
+	}
+}
+
+func TestRequestTimeout(t *testing.T) {
+	release := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		<-release // hold the response open until the test ends
+	}))
+	t.Cleanup(func() {
+		close(release) // unblock the handlers so Close does not wait
+		server.Close()
+	})
+	oldClient := client
+	client = &http.Client{Timeout: 300 * time.Millisecond}
+	t.Cleanup(func() { client = oldClient })
+	for _, args := range [][]string{{"set", "hi"}, {"get", "abc"}, {"check", "abc"}} {
+		code, _, stderr := runCLI(t, server.URL, args...)
+		if code != 1 || stderr != "cpaste: request timed out\n" {
+			t.Fatalf("args %v: code %d stderr %q", args, code, stderr)
+		}
+	}
+}
+
 func TestServerPrecedence(t *testing.T) {
 	flagServer, flagAPI := newTestServer(t)
 	envServer, envAPI := newTestServer(t)
@@ -332,10 +426,15 @@ func TestVersion(t *testing.T) {
 
 func TestUsage(t *testing.T) {
 	var stdout, stderr bytes.Buffer
-	if code := run([]string{"--help"}, nil, &stdout, &stderr); code != 0 || !strings.Contains(stdout.String(), "cpaste set") {
-		t.Fatalf("help code %d stdout %q", code, stdout.String())
+	for _, flag := range []string{"--help", "-h"} {
+		stdout.Reset()
+		stderr.Reset()
+		if code := run([]string{flag}, nil, &stdout, &stderr); code != 0 || !strings.Contains(stdout.String(), "cpaste set") {
+			t.Fatalf("help %s: code %d stdout %q", flag, code, stdout.String())
+		}
 	}
-	for _, args := range [][]string{{"nope"}, {"set", "--bogus"}, {"get"}, {}} {
+	// --help after a subcommand is an unknown flag (matches Python and npm).
+	for _, args := range [][]string{{"nope"}, {"set", "--bogus"}, {"set", "--help"}, {"get"}, {}} {
 		stdout.Reset()
 		stderr.Reset()
 		code := run(args, nil, &stdout, &stderr)

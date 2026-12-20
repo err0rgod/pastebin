@@ -14,6 +14,14 @@ export const version = pkg.version;
 
 const DEFAULT_SERVER = 'https://paste.nirbhay.me';
 const TIMEOUT_MS = 15000;
+let requestTimeoutMs = TIMEOUT_MS;
+
+// setRequestTimeoutMs overrides the 15 second request timeout so tests can
+// exercise the timeout path without waiting for it. Call with no argument to
+// restore the contract default.
+export function setRequestTimeoutMs(ms) {
+  requestTimeoutMs = ms ?? TIMEOUT_MS;
+}
 
 const usage = `cpaste - command line client for paste.nirbhay.me
 
@@ -98,7 +106,7 @@ function request(target, options = {}) {
   return fetch(target, {
     ...options,
     headers: { 'User-Agent': `cpaste/${version}`, ...(options.headers ?? {}) },
-    signal: AbortSignal.timeout(TIMEOUT_MS),
+    signal: AbortSignal.timeout(requestTimeoutMs),
   });
 }
 
@@ -210,9 +218,18 @@ async function cmdGet(args) {
     return fail(netError(server, err));
   }
   switch (resp.status) {
-    case 200:
-      process.stdout.write(Buffer.from(await resp.arrayBuffer()));
+    case 200: {
+      let body;
+      try {
+        body = await resp.arrayBuffer();
+      } catch (err) {
+        // The connection died while the body was being read; report it like
+        // any other network failure instead of rejecting out of run().
+        return fail(netError(server, err));
+      }
+      process.stdout.write(Buffer.from(body));
       return 0;
+    }
     case 404:
       return fail('paste not found');
     case 429:

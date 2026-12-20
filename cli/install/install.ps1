@@ -3,6 +3,10 @@
 # CPASTE_RELEASE_BASE overrides the download base (testing, mirrors).
 $ErrorActionPreference = 'Stop'
 
+# Windows PowerShell 5.1 on .NET Framework older than 4.7 defaults to TLS
+# 1.0/1.1, which GitHub rejects. Force TLS 1.2 for the downloads below.
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+
 $base = if ($env:CPASTE_RELEASE_BASE) { $env:CPASTE_RELEASE_BASE } else { 'https://github.com/err0rgod/pastebin/releases/latest/download' }
 
 switch ($env:PROCESSOR_ARCHITECTURE) {

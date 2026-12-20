@@ -10,10 +10,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
-import { run, version } from '../src/cli.js';
+import { run, setRequestTimeoutMs, version } from '../src/cli.js';
 
 // makeServer returns a minimal in-memory pastebin API. api.storeStatus and
-// api.storeError force an error response from /store.
+// api.storeError force an error response from /store; api.storeMalformed,
+// api.checkMalformed force a 200 with a non-JSON body; api.rawStatus and
+// api.checkStatus force an error response from /raw/<id> and /check/<id>.
 function makeServer() {
   const api = {
     pastes: new Map(),
@@ -22,6 +24,10 @@ function makeServer() {
     requests: 0,
     storeStatus: 0,
     storeError: '',
+    storeMalformed: false,
+    rawStatus: 0,
+    checkStatus: 0,
+    checkMalformed: false,
   };
   const server = http.createServer((req, res) => {
     api.requests++;
@@ -36,6 +42,11 @@ function makeServer() {
         if (api.storeStatus) {
           res.writeHead(api.storeStatus);
           res.end(JSON.stringify({ error: api.storeError }));
+          return;
+        }
+        if (api.storeMalformed) {
+          res.writeHead(200);
+          res.end('this is not json');
           return;
         }
         let input;
@@ -59,6 +70,11 @@ function makeServer() {
       return;
     }
     if (url.pathname.startsWith('/raw/')) {
+      if (api.rawStatus) {
+        res.writeHead(api.rawStatus);
+        res.end(JSON.stringify({ error: 'forced' }));
+        return;
+      }
       const id = decodeURIComponent(url.pathname.slice('/raw/'.length));
       if (!api.pastes.has(id)) {
         res.writeHead(404);
@@ -70,8 +86,18 @@ function makeServer() {
       return;
     }
     if (url.pathname.startsWith('/check/')) {
-      const id = decodeURIComponent(url.pathname.slice('/check/'.length));
       res.setHeader('Content-Type', 'application/json');
+      if (api.checkStatus) {
+        res.writeHead(api.checkStatus);
+        res.end(JSON.stringify({ error: 'forced' }));
+        return;
+      }
+      if (api.checkMalformed) {
+        res.writeHead(200);
+        res.end('this is not json');
+        return;
+      }
+      const id = decodeURIComponent(url.pathname.slice('/check/'.length));
       if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) {
         res.writeHead(200);
         res.end(JSON.stringify({ available: false, reason: 'invalid' }));
@@ -90,6 +116,21 @@ function makeServer() {
     res.end();
   });
   return { server, api };
+}
+
+// startHostileServer binds a server with the given handler for network
+// failure tests. All sockets are tracked and destroyed at test end so a
+// stalled response never hangs teardown.
+async function startHostileServer(t, handler) {
+  const sockets = new Set();
+  const server = http.createServer(handler);
+  server.on('connection', (socket) => sockets.add(socket));
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => {
+    for (const socket of sockets) socket.destroy();
+    server.close();
+  });
+  return `http://127.0.0.1:${server.address().port}`;
 }
 
 // startServer binds a fresh test API on an ephemeral port for one test.
@@ -273,6 +314,69 @@ test('check on an invalid id prints invalid id and exits 1', async (t) => {
   assert.equal(stdout, 'invalid id\n');
 });
 
+test('get and check map 429 to the rate limited message', async (t) => {
+  const { base, api } = await startServer(t);
+  api.rawStatus = 429;
+  const got = await runCLI(base, ['get', 'abc']);
+  assert.equal(got.code, 1);
+  assert.equal(got.stderr, 'cpaste: rate limited, try again in a minute\n');
+  api.checkStatus = 429;
+  const checked = await runCLI(base, ['check', 'abc']);
+  assert.equal(checked.code, 1);
+  assert.equal(checked.stderr, 'cpaste: rate limited, try again in a minute\n');
+});
+
+test('malformed JSON on a 200 reports invalid response from server', async (t) => {
+  const { base, api } = await startServer(t);
+  api.storeMalformed = true;
+  const set = await runCLI(base, ['set', 'hi']);
+  assert.equal(set.code, 1);
+  assert.equal(set.stderr, 'cpaste: invalid response from server\n');
+  api.storeMalformed = false;
+  api.checkMalformed = true;
+  const checked = await runCLI(base, ['check', 'abc']);
+  assert.equal(checked.code, 1);
+  assert.equal(checked.stderr, 'cpaste: invalid response from server\n');
+});
+
+test('connection refused reports could not reach for every subcommand', async (t) => {
+  const { server } = makeServer();
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  await new Promise((resolve) => server.close(resolve));
+  for (const args of [['set', 'hi'], ['get', 'abc'], ['check', 'abc']]) {
+    const { code, stderr } = await runCLI(base, args);
+    assert.equal(code, 1, `args ${JSON.stringify(args)}`);
+    assert.equal(stderr, `cpaste: could not reach ${base}\n`, `args ${JSON.stringify(args)}`);
+  }
+});
+
+test('a stalled response reports request timed out for every subcommand', async (t) => {
+  const base = await startHostileServer(t, (req) => {
+    req.resume(); // accept the request, never respond
+  });
+  setRequestTimeoutMs(300);
+  t.after(() => setRequestTimeoutMs());
+  for (const args of [['set', 'hi'], ['get', 'abc'], ['check', 'abc']]) {
+    const { code, stderr } = await runCLI(base, args);
+    assert.equal(code, 1, `args ${JSON.stringify(args)}`);
+    assert.equal(stderr, 'cpaste: request timed out\n', `args ${JSON.stringify(args)}`);
+  }
+});
+
+test('get reports a connection that dies mid-body instead of crashing', async (t) => {
+  const base = await startHostileServer(t, (req, res) => {
+    req.resume();
+    // Promise a 100 byte body, deliver 10 bytes, then kill the socket.
+    res.writeHead(200, { 'Content-Length': 100 });
+    res.write('0123456789', () => res.socket.destroy());
+  });
+  const { code, stdout, stderr } = await runCLI(base, ['get', 'abc']);
+  assert.equal(code, 1);
+  assert.equal(stdout, '');
+  assert.equal(stderr, `cpaste: could not reach ${base}\n`);
+});
+
 test('--server flag beats CPASTE_SERVER, trailing slashes are stripped', async (t) => {
   const flag = await startServer(t);
   const env = await startServer(t);
@@ -297,10 +401,13 @@ test('--version prints the package version', async (t) => {
 
 test('--help prints usage; bad usage exits 1 with usage on stderr', async (t) => {
   const { base } = await startServer(t);
-  const help = await runCLI(base, ['--help']);
-  assert.equal(help.code, 0);
-  assert.ok(help.stdout.includes('cpaste set'), help.stdout);
-  for (const args of [['nope'], ['set', '--bogus'], ['get'], []]) {
+  for (const flag of ['--help', '-h']) {
+    const help = await runCLI(base, [flag]);
+    assert.equal(help.code, 0);
+    assert.ok(help.stdout.includes('cpaste set'), help.stdout);
+  }
+  // --help after a subcommand is an unknown flag (matches Go and Python).
+  for (const args of [['nope'], ['set', '--bogus'], ['set', '--help'], ['get'], []]) {
     const { code, stderr } = await runCLI(base, args);
     assert.equal(code, 1, `args ${JSON.stringify(args)}`);
     assert.ok(stderr.includes('Usage:'), `args ${JSON.stringify(args)}: ${stderr}`);
