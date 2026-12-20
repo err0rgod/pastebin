@@ -10,7 +10,7 @@
     <main>
       <h1>A short link for any text.</h1>
       <p class="lede">Paste something. Share the link. No account.</p>
-      <form method="post" action="/store">
+      <form id="store-form" method="post" action="/store">
         {{if and .Error (not .Lookup)}}
         <p class="error" role="alert">{{.Error}}</p>
         {{end}}
@@ -22,7 +22,7 @@
           <p id="id-status" class="status" aria-live="polite"></p>
         </div>
         <div class="actions">
-          <p class="hint">Up to 1 MB. Links stay until you remove them.</p>
+          <p class="hint"><span id="byte-count">0 B</span> / 1 MB · Ctrl+Enter to save</p>
           <button type="submit">Create link</button>
         </div>
       </form>

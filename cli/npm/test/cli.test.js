@@ -237,6 +237,16 @@ test('set --file stores the file contents', async (t) => {
   assert.equal(body.text, 'file contents\n');
 });
 
+test('set --file rejects files over 1 MB without sending HTTP request', async (t) => {
+  const { base, api } = await startServer(t);
+  const path = join(mkdtempSync(join(tmpdir(), 'cpaste-')), 'big.txt');
+  writeFileSync(path, 'a'.repeat(1024 * 1024 + 1));
+  const { code, stderr } = await runCLI(base, ['set', '--file', path]);
+  assert.equal(code, 1);
+  assert.equal(stderr, 'cpaste: paste is too large (max 1 MB)\n');
+  assert.equal(api.requests, 0);
+});
+
 test('set reads piped stdin', async (t) => {
   const { base, api } = await startServer(t);
   const { code, stderr } = await runCLI(base, ['set'], { stdin: 'piped text' });

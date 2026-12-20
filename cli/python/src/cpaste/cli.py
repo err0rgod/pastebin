@@ -125,6 +125,8 @@ def _paste_text(args):
         return " ".join(args.text), None
     if args.file:
         try:
+            if os.path.isfile(args.file) and os.path.getsize(args.file) > 1 << 20:
+                return None, "paste is too large (max 1 MB)"
             with open(args.file, encoding="utf-8", errors="replace") as fh:
                 return fh.read(), None
         except OSError as e:

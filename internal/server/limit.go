@@ -1,7 +1,9 @@
 package server
 
 import (
+	"math"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -10,10 +12,11 @@ import (
 )
 
 type ipLimit struct {
-	mu    sync.Mutex
-	hits  map[string]ipWindow
-	max   int
-	every time.Duration
+	mu        sync.Mutex
+	hits      map[string]ipWindow
+	max       int
+	every     time.Duration
+	lastSweep time.Time
 }
 
 type ipWindow struct {
@@ -29,25 +32,50 @@ func newIPLimit(max int, every time.Duration) *ipLimit {
 	}
 }
 
-func (l *ipLimit) allow(ip string, now time.Time) bool {
+func (l *ipLimit) allow(ip string, now time.Time) (bool, time.Duration) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if l.every > 0 && (l.lastSweep.IsZero() || now.Sub(l.lastSweep) >= l.every) {
+		for k, w := range l.hits {
+			if now.Sub(w.start) >= l.every {
+				delete(l.hits, k)
+			}
+		}
+		l.lastSweep = now
+	}
 	window := l.hits[ip]
-	if window.start.IsZero() || now.Sub(window.start) >= l.every {
+	if window.start.IsZero() || (l.every > 0 && now.Sub(window.start) >= l.every) {
 		window = ipWindow{start: now}
 	}
 	window.count++
 	l.hits[ip] = window
-	return window.count <= l.max
+	if window.count <= l.max {
+		return true, 0
+	}
+	if l.every <= 0 {
+		return false, time.Second
+	}
+	wait := l.every - now.Sub(window.start)
+	if wait < time.Second {
+		wait = time.Second
+	}
+	return false, wait
 }
 
-// limitWrites caps POST /store and GET /check so one IP cannot fill the disk.
-func (s *Server) limitWrites(c *gin.Context) {
-	if s.limit.allow(clientIP(c), time.Now()) {
-		c.Next()
-		return
+func (l *ipLimit) middleware() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		allowed, retryAfter := l.allow(clientIP(c), time.Now())
+		if allowed {
+			c.Next()
+			return
+		}
+		secs := int(math.Ceil(retryAfter.Seconds()))
+		if secs < 1 {
+			secs = 1
+		}
+		c.Header("Retry-After", strconv.Itoa(secs))
+		c.AbortWithStatusJSON(http.StatusTooManyRequests, gin.H{"error": "too many requests"})
 	}
-	c.AbortWithStatusJSON(http.StatusTooManyRequests, gin.H{"error": "too many requests"})
 }
 
 func clientIP(c *gin.Context) string {

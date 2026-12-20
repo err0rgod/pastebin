@@ -5,7 +5,7 @@
 // default https://paste.nirbhay.me. Behavior mirrors cmd/cpaste (Go) and
 // cli/python message for message; see cli-contract.md in the task spec.
 
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 
 const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
@@ -127,6 +127,10 @@ async function pasteText(f, getStdin) {
   }
   if (f.file) {
     try {
+      const info = statSync(f.file);
+      if (info.isFile() && info.size > 1024 * 1024) {
+        return { error: 'paste is too large (max 1 MB)' };
+      }
       return { text: readFileSync(f.file, 'utf8') };
     } catch (err) {
       return { error: `cannot read ${f.file}: ${err.message}` };

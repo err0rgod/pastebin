@@ -28,13 +28,18 @@ import (
 	gonanoid "github.com/matoous/go-nanoid/v2"
 )
 
-const maxPasteBytes int64 = 1 << 20
+const (
+	maxPasteBytes int64 = 1 << 20
+	maxIDRetries        = 5
+)
 
 var idPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
 type Server struct {
-	db    *sqlite.Sqlite
-	limit *ipLimit
+	db         *sqlite.Sqlite
+	storeLimit *ipLimit
+	checkLimit *ipLimit
+	newID      func() (string, error)
 }
 
 type storeRequest struct {
@@ -62,7 +67,11 @@ func Setup() {
 		log.Fatal(err)
 	}
 
-	s := &Server{db: db, limit: newIPLimit(30, time.Minute)}
+	s := &Server{
+		db:         db,
+		storeLimit: newIPLimit(30, time.Minute),
+		checkLimit: newIPLimit(60, time.Minute),
+	}
 	defer db.Close()
 	gin.SetMode(gin.ReleaseMode)
 	router, err := s.router()
@@ -103,17 +112,25 @@ func (s *Server) router() (*gin.Engine, error) {
 		return nil, err
 	}
 	router := gin.New()
-	router.Use(gin.Logger(), gin.Recovery(), secureHeaders(), limitBody(maxPasteBytes))
+	router.Use(
+		gin.LoggerWithConfig(gin.LoggerConfig{SkipPaths: []string{"/health"}}),
+		gin.Recovery(),
+		secureHeaders(),
+		limitBody(maxPasteBytes),
+	)
 	router.SetHTMLTemplate(templates)
-	router.StaticFS("/static", http.FS(staticFS))
+	static := router.Group("/static", func(c *gin.Context) {
+		c.Header("Cache-Control", "public, max-age=3600")
+		c.Next()
+	})
+	static.StaticFS("/", http.FS(staticFS))
 	router.GET("/", homePage)
 	router.GET("/health", s.health)
 	router.GET("/favicon.ico", func(c *gin.Context) {
 		c.Redirect(http.StatusMovedPermanently, "/static/logo.svg")
 	})
-	limited := router.Group("/", s.limitWrites)
-	limited.POST("/store", s.storeText)
-	limited.GET("/check/:id", s.checkID)
+	router.POST("/store", s.storeLimit.middleware(), s.storeText)
+	router.GET("/check/:id", s.checkLimit.middleware(), s.checkID)
 	router.GET("/raw/:uid", s.serveRaw)
 	router.GET("/:uid", s.serveText)
 	return router, nil
@@ -239,7 +256,11 @@ func (s *Server) storeText(c *gin.Context) {
 
 	// Refuse bytes that are not UTF-8. The stored text is otherwise left unchanged
 	// and escaped when a page renders it.
-	if !utf8.ValidString(text) || !utf8.ValidString(uid) {
+	if !utf8.ValidString(uid) {
+		writeStoreError(c, asJSON, http.StatusBadRequest, "invalid id", "", "")
+		return
+	}
+	if !utf8.ValidString(text) {
 		writeStoreError(c, asJSON, http.StatusBadRequest, "invalid text", "", "")
 		return
 	}
@@ -250,28 +271,57 @@ func (s *Server) storeText(c *gin.Context) {
 	}
 
 	if uid == "" {
-		var err error
-		uid, err = gonanoid.New(7)
-		if err != nil {
+		gen := s.newID
+		if gen == nil {
+			gen = func() (string, error) { return gonanoid.New(7) }
+		}
+		var saved bool
+		for attempt := 0; attempt < maxIDRetries; attempt++ {
+			candidate, err := gen()
+			if err != nil {
+				writeStoreError(c, asJSON, http.StatusInternalServerError, "could not make id", text, "")
+				return
+			}
+			if !validID(candidate) {
+				continue
+			}
+			_, err = s.db.Save(candidate, text)
+			if err == nil {
+				uid = candidate
+				saved = true
+				break
+			}
+			if errors.Is(err, sqlite.ErrIDTaken) {
+				continue
+			}
+			if errors.Is(err, sqlite.ErrBusy) {
+				writeStoreError(c, asJSON, http.StatusServiceUnavailable, "database is busy", text, "")
+				return
+			}
+			writeStoreError(c, asJSON, http.StatusInternalServerError, "could not save", text, "")
+			return
+		}
+		if !saved {
 			writeStoreError(c, asJSON, http.StatusInternalServerError, "could not make id", text, "")
 			return
 		}
-	} else if !validID(uid) {
-		writeStoreError(c, asJSON, http.StatusBadRequest, "invalid id", text, uid)
-		return
-	}
-
-	if _, err := s.db.Save(uid, text); err != nil {
-		if errors.Is(err, sqlite.ErrIDTaken) {
-			writeStoreError(c, asJSON, http.StatusConflict, "id already taken", text, uid)
+	} else {
+		if !validID(uid) {
+			writeStoreError(c, asJSON, http.StatusBadRequest, "invalid id", text, uid)
 			return
 		}
-		if errors.Is(err, sqlite.ErrBusy) {
-			writeStoreError(c, asJSON, http.StatusServiceUnavailable, "database is busy", text, uid)
+		if _, err := s.db.Save(uid, text); err != nil {
+			if errors.Is(err, sqlite.ErrIDTaken) {
+				writeStoreError(c, asJSON, http.StatusConflict, "id already taken", text, uid)
+				return
+			}
+			if errors.Is(err, sqlite.ErrBusy) {
+				writeStoreError(c, asJSON, http.StatusServiceUnavailable, "database is busy", text, uid)
+				return
+			}
+			writeStoreError(c, asJSON, http.StatusInternalServerError, "could not save", text, uid)
 			return
 		}
-		writeStoreError(c, asJSON, http.StatusInternalServerError, "could not save", text, uid)
-		return
 	}
 
 	if asJSON {
@@ -355,7 +405,7 @@ func tooLarge(err error) bool {
 
 func validID(id string) bool {
 	switch id {
-	case "static", "store", "raw", "health", "favicon.ico":
+	case "static", "store", "raw", "health", "check", "robots.txt", "favicon.ico":
 		return false
 	}
 	return idPattern.MatchString(id)
